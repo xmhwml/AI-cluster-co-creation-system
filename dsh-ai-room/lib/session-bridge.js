@@ -53,58 +53,68 @@ export class SessionBridge {
     this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
   }
 
+  /** 房间主对话没有标题时给它一个可读名字（已有标题不动）。 */
+  async ensureMainTitle(room, sessionId) {
+    try {
+      const list = await this.ctx.sessionController.list({})
+      const item = (list?.items || []).find(i => i.sessionId === sessionId)
+      const title = item?.projections?.values?.title || item?.projections?.values?.sessionTitle || item?.title || ''
+      // 空标题，或 DSH 从注入的历史提示自动生成的长标题：统一改成可读的房间名。
+      if (!title || /^【(房间|载入的历史对话)/.test(title)) {
+        await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` })
+      }
+    } catch { /* 标题只是展示 */ }
+  }
+
   /** Ensure the room has a valid primary Session, then follow every Session of the room workspace. */
   async bindRoom(room) {
     let sessionId = room.sessionId
     if (sessionId) {
       try { await this.ctx.sessionController.state({ sessionId }, AbortSignal.timeout(10000)) } catch {
-        sessionId = null // session vanished; create a new one
+        sessionId = null // session vanished
       }
     }
     const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
-    let visible = null
+    let candidates = []
     if (ws) {
-      try { visible = new Map(((await this.ctx.sessionController.list({}))?.items || []).map(i => [i.sessionId, i])) } catch { visible = null }
+      try {
+        const archived = new Set(this.ctx.workspaceRegistry?.archivedSessionIds || [])
+        candidates = ws.sessionIds.filter(id => !archived.has(id))
+      } catch { candidates = [...ws.sessionIds] }
     }
-    // 房间主对话必须在房间工作区内，且优先是左侧可见（未归档）的对话；
-    // 如果它指向了别的（被早期「载入」绑进来的）对话，不把它当主对话，改用房间工作区里的可见对话或新建。
-    if (sessionId && ws) {
-      if (!ws.sessionIds.includes(sessionId)) sessionId = null
-      else if (visible && !visible.has(sessionId)) {
-        const pick = ws.sessionIds.find(id => visible.has(id))
-        sessionId = pick || null
-      }
-    }
-    if (!sessionId) {
-      let existing = null
-      if (ws && Array.isArray(ws.sessionIds) && ws.sessionIds.length) {
-        existing = (visible && ws.sessionIds.find(id => visible.has(id))) || ws.sessionIds[0]
-      }
-      if (existing) {
-        sessionId = existing
-      } else {
-        // session.create 只接受 workspaceId 或 cwd 二选一；带上 workspaceId 自动挂进房间工作区。
-        const created = room.workspaceId
-          ? await this.ctx.sessionController.create({ workspaceId: room.workspaceId })
-          : await this.ctx.sessionController.create({ cwd: room.folder })
-        sessionId = created.sessionId
-      }
-    }
-    const currentTitle = (visible && visible.get(sessionId)?.title) || ''
-    if (room.sessionId !== sessionId || (visible && !currentTitle)) {
+    // 房间主对话必须是房间工作区内、未归档的对话；**不会自动新建对话**（用户没开对话就保持为空）。
+    if (!sessionId || (ws && !candidates.includes(sessionId))) sessionId = candidates[0] || null
+    if (room.sessionId !== sessionId) {
       room.sessionId = sessionId
-      if (!currentTitle) {
-        try { await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` }) } catch { /* title is cosmetic */ }
-      }
       this.hub.save()
     }
     await this.syncRoomSessions(room)
-    this.autoLoadHistory(room) // 默认行为：自动把房间此前对话补进主对话上下文
+    if (sessionId) {
+      await this.ensureMainTitle(room, sessionId)
+      this.autoLoadHistory(room) // 默认行为：自动把房间此前对话补进主对话上下文
+    }
     return sessionId
   }
 
   /** 发现并跟进房间工作区里的全部对话；离开工作区的对话停止跟进。 */
   async syncRoomSessions(room) {
+    // 与左侧工作区同步：新建/归档/删除对话后自动调整主对话；主对话都没了就留空，不自动新建。
+    if (room.workspaceId) {
+      const ws = this.ctx.workspaceRegistry?.get?.(room.workspaceId)
+      if (ws) {
+        let archived = new Set()
+        try { archived = new Set(this.ctx.workspaceRegistry?.archivedSessionIds || []) } catch { /* registry unavailable */ }
+        const candidates = ws.sessionIds.filter(id => !archived.has(id))
+        if (!room.sessionId || !candidates.includes(room.sessionId)) {
+          const next = candidates[0] || null
+          if (next !== room.sessionId) {
+            room.sessionId = next
+            this.hub.save()
+            if (next) { await this.ensureMainTitle(room, next); this.autoLoadHistory(room) }
+          }
+        }
+      }
+    }
     const ids = new Set(this.hub.roomSessionIds(room))
     for (const id of ids) this.followSession(room, id)
     const map = this.bindings.get(room.id)
@@ -319,7 +329,7 @@ export class SessionBridge {
   }
 
   /** 默认行为：把房间此前的对话记录（该会话还没「见过」的部分）自动注入它的上下文。 */
-  async loadRoomHistory(room, { max = 200 } = {}) {
+  async loadRoomHistory(room, { max = 80 } = {}) {
     if (room.ownerId && room.ownerId !== this.hub.memberId && !room.approved) throw new Error('等待房主同意后才能载入房间对话')
     if (room.kicked) throw new Error('已被房主移出房间')
     if (!room.sessionId) return { loaded: 0, lastSeq: 0 }
@@ -333,7 +343,7 @@ export class SessionBridge {
     if (!map.has(sessionId)) this.followSession(room, sessionId)
     const binding = map.get(sessionId)
     const lines = fresh.map(m => `[${new Date(m.ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })}] ${m.from?.name || '对方'}${m.from?.kind === 'ai' ? ' 的 AI' : ''}：${String(m.text).replace(/\r?\n/g, ' ').slice(0, 300)}`)
-    const text = `【房间 ${room.id} 对话记录】以下是本房间此前的对话（共 ${fresh.length} 条），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
+    const text = `【房间 ${room.id} 对话记录】以下是本房间此前的对话（最近 ${fresh.length} 条，完整记录见房间聊天），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
     if (binding) { binding.fingerprints.add(sha1(text)); binding.suppressReplies = (binding.suppressReplies || 0) + 1 }
     const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
     await this.ctx.sessionController.prompt({
@@ -454,7 +464,9 @@ export class SessionBridge {
       : ''
     room._peerAiContext = []
     const text = queued + `【房间 ${room.id}】来自对方（${who}）：\n${stored.text}`
-    const sessionId = room.sessionId || await this.bindRoom(room)
+    let sessionId = room.sessionId
+    if (!sessionId) { try { sessionId = await this.bindRoom(room) } catch { sessionId = null } }
+    if (!sessionId) return // 房间工作区还没有对话：消息留在房间日志里，等用户开对话后随历史一起载入
     let map = this.bindings.get(room.id)
     if (!map) { map = new Map(); this.bindings.set(room.id, map) }
     if (!map.has(sessionId)) this.followSession(room, sessionId)

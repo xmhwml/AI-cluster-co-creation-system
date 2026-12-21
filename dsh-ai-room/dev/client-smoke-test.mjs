@@ -129,7 +129,7 @@ try {
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 buttons', text.includes('复制房间信息') && text.includes('复制邀请串'), text.slice(0, 500))
-  check('RoomCard renders conv rows + 主对话 chip', text.includes('主对话') && text.includes('新建对话'), text.slice(0, 500))
+  check('RoomCard renders conv rows + 主对话 chip + 删除 button', text.includes('主对话') && text.includes('新建对话') && text.includes('删除'), text.slice(0, 500))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
@@ -142,12 +142,12 @@ try {
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
   ]
-  beginHooks(['session-a', fakeRoom, fakeMessages, 'm-me'])
+  beginHooks(['session-a', fakeRoom, fakeMessages, 'm-me', false, false, []])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
   check('room frame replaces conversation with colored room chat', frameText.includes('灵犀 KXANSWSAQ4') && frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]'), frameText.slice(0, 500))
-  beginHooks(['session-not-room', null, [], 'm-me'])
+  beginHooks(['session-not-room', null, [], 'm-me', false, false, []])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))

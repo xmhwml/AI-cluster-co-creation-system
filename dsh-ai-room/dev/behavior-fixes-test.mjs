@@ -8,6 +8,7 @@ const lib = async n => await import(pathToFileURL(nodePath.join('D:\\', '插件'
 const { assistantTextOf } = await lib('util.js')
 const { handlePeerRequest, resolveAllowed } = await lib('peer-files.js')
 const { SessionBridge } = await lib('session-bridge.js')
+const { RoomHub } = await lib('room-core.js')
 
 let ok = 0
 let total = 0
@@ -105,6 +106,39 @@ check('importConversation injects source history into target session', imported.
 let rejected = false
 try { await bridge.importConversation(room2, 's-src', 'session-not-in-room') } catch { rejected = true }
 check('importConversation rejects target outside room workspace', rejected)
+
+// 房间对话列表与左侧工作区同步：隐藏已归档对话
+const hubTest = new RoomHub({ logger: () => ({ info() {}, warn() {}, error() {} }) }, { roomsRoot: root })
+hubTest.ctx.workspaceRegistry = { archivedSessionIds: ['s-arch'], get: () => ({ sessionIds: ['s-arch', 's-live'] }) }
+check('roomSessionIds mirrors workspace and hides archived conversations', JSON.stringify(hubTest.roomSessionIds({ id: 'r', workspaceId: 'w', sessionId: 's-arch' })) === JSON.stringify(['s-live']))
+
+// 不再自动新建对话：工作区为空时房间主对话保持为空
+let autoCreateCalls = 0
+const ctx2 = {
+  logger: () => ({ info() {}, warn() {}, error() {} }),
+  workspaceRegistry: { get: () => ({ sessionIds: [] }), archivedSessionIds: [] },
+  sessionController: {
+    state: async () => ({}),
+    create: async () => { autoCreateCalls += 1; return { sessionId: 'auto' } },
+    list: async () => ({ items: [] }),
+    prompt: async () => ({}),
+    follow: () => { throw new Error('no sessions should be followed') },
+  },
+}
+const emptyRoom = {
+  id: 'room-empty', folder: roomFolder, workspaceId: 'ws-empty', sessionId: 's-external', seq: 0, ring: [], historyBySession: {},
+  ownerId: 'm-other', approvedMembers: new Set(['m-other']), approved: true, kicked: false, pendingMembers: new Map(),
+  members: new Map(), toggles: () => ({ fallback: false, allowPeerRead: false }), setMemberState: () => true,
+}
+const hub2 = {
+  memberId: 'm-me', machine: 'box', memberName: '我', selfQuota: '10 CNY',
+  listRooms: () => [emptyRoom], roomSessionIds: r => [], ingest: (r, msg) => msg,
+  broadcast: (r, msg) => msg, save: () => {},
+}
+const bridge2 = new SessionBridge(ctx2, hub2, { fallbackForPeer: false }, () => {})
+await bridge2.bindRoom(emptyRoom)
+check('bindRoom does not auto-create conversations when workspace is empty', emptyRoom.sessionId === null && autoCreateCalls === 0, JSON.stringify({ main: emptyRoom.sessionId, autoCreateCalls }))
+bridge2.dispose()
 
 bridge.dispose()
 console.log(`RESULT: ${ok}/${total}`)

@@ -94,21 +94,17 @@ export async function apply(ctx, rawConfig) {
   bridge.onFiles = (room, msg) => { filesync.onRemoteFiles(room, msg).catch(error => hub.log.warn('ai-room filesync failed', error?.message || error)) }
 
   // UI 动作（/ai-room-ui/* 与 room_manage 工具共用）。
-  /** 保证房间专属工作区存在（左侧栏分组），并关联主对话；返回 workspaceId。 */
+  /** 保证房间专属工作区存在（左侧栏分组）；不把外部对话移入/挂进共享工作区。返回 workspaceId。 */
   const ensureWorkspace = async room => {
     if (room.workspaceId) {
       const existing = ctx.workspaceRegistry.get(room.workspaceId)
-      if (existing) {
-        if (room.sessionId) { try { await existing.attachSession(room.sessionId) } catch { /* cwd 不匹配的会话不强行挪 */ } }
-        return room.workspaceId
-      }
+      if (existing) return room.workspaceId
     }
     const workspace = await ctx.workspaceRegistry.create(room.folder, `灵犀 ${room.id}`)
     room.workspaceId = workspace.id
     try {
       if (workspace.title !== `灵犀 ${room.id}` && /^(AI 房间 |汇智空间 |room-)/.test(workspace.title)) await workspace.setTitle(`灵犀 ${room.id}`)
     } catch { /* 标题只是展示 */ }
-    if (room.sessionId) { try { await workspace.attachSession(room.sessionId) } catch { /* header cwd 不匹配时不强挂 */ } }
     hub.save()
     return room.workspaceId
   }
@@ -160,6 +156,24 @@ export async function apply(ctx, rawConfig) {
     hub.save()
     await bridge.syncRoomSessions(room)
     bridge.autoLoadHistory(room)
+    bridge.sendState(room)
+    return room
+  }
+  /** 删除房间工作区里的某个对话：归档会话语义 + 从工作区移除，左侧工作区同步消失。 */
+  const deleteRoomSession = async (room, sessionId) => {
+    const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+    if (!workspace || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) throw new Error('该对话不在房间工作区内')
+    try { bridge.stopSession(room.id, sessionId) } catch { /* not followed */ }
+    try {
+      await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+    } catch (error) {
+      throw new Error('删除对话失败：' + (error?.message || error))
+    }
+    try { await workspace.detachSession(sessionId) } catch { /* best effort */ }
+    if (room.historyBySession && room.historyBySession[sessionId]) delete room.historyBySession[sessionId]
+    if (room.sessionId === sessionId) room.sessionId = null
+    hub.save()
+    await bridge.syncRoomSessions(room) // 选中下一个可见对话，或留空（不自动新建）
     bridge.sendState(room)
     return room
   }
@@ -225,10 +239,11 @@ export async function apply(ctx, rawConfig) {
       bridge.sendState(room)
       return { room, ...result }
     },
-    readMessages: (room, max) => hub.readChats(room, max),
+    readMessages: (room, max, before) => hub.readChats(room, max, before),
     loadRoomHistory,
     createRoomSession,
     setPrimarySession,
+    deleteSession: deleteRoomSession,
     approveMember: (room, memberId) => {
       if (room.ownerId !== hub.memberId) throw new Error('只有房主可以审批加入申请')
       const pending = room.pendingMembers.get(memberId)
@@ -413,6 +428,30 @@ export async function apply(ctx, rawConfig) {
       nodeFs.writeFileSync(strongRoomFlag, new Date().toISOString())
     } catch (error) { hub.log.warn('ai-room v4 room-id migration failed', error?.message || error) }
   }
+  // V5 一次性迁移：清掉早期版本自动生成、从未用过的空对话（用户没开过对话却多出好几个）。
+  const blankCleanFlag = nodePath.join(config.roomsRoot, '.v5-clean-blank-sessions')
+  if (!nodeFs.existsSync(blankCleanFlag)) {
+    try {
+      let list = null
+      try { list = await ctx.sessionController.list({}) } catch { /* best effort */ }
+      const blank = new Set((list?.items || []).filter(item => item.blank === true).map(item => item.sessionId))
+      for (const room of hub.listRooms()) {
+        const ws = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+        if (!ws) continue
+        for (const sid of [...ws.sessionIds]) {
+          if (sid === room.sessionId) continue // 不动当前主对话，避免正在看的对话被归档
+          if (!blank.has(sid)) continue
+          try { await ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }) } catch { continue }
+          try { await ws.detachSession(sid) } catch { /* best effort */ }
+          if (room.sessionId === sid) room.sessionId = null
+          if (room.historyBySession && room.historyBySession[sid]) delete room.historyBySession[sid]
+        }
+      }
+      hub.save()
+      nodeFs.writeFileSync(blankCleanFlag, new Date().toISOString())
+    } catch (error) { hub.log.warn('ai-room v5 blank-session cleanup failed', error?.message || error) }
+  }
+
   // 清理已退出房间遗留的工作区/会话/文件夹
   await cleanupOrphanWorkspaces()
 

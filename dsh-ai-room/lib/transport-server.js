@@ -85,8 +85,12 @@ export class RouteServer {
     if (req.method === 'GET' && route === '/ai-room-ui/messages') {
       const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
       if (!room) return respondJson(res, 404, { error: 'room not found' })
-      const max = Math.min(300, Math.max(1, Number(url.searchParams.get('max') || 150) || 150))
-      return respondJson(res, 200, { ok: true, messages: this.actions.readMessages(room, max) })
+      const max = Math.min(300, Math.max(1, Number(url.searchParams.get('max') || 120) || 120))
+      const before = Math.max(0, Number(url.searchParams.get('before') || 0) || 0)
+      const rows = this.actions.readMessages(room, max + 1, before)
+      const hasMore = rows.length > max
+      const messages = hasMore ? rows.slice(-max) : rows
+      return respondJson(res, 200, { ok: true, messages, hasMore, oldestSeq: messages.length ? (messages[0].seq || 0) : 0 })
     }
     const body = await this.json(req, res); if (!body) return
     try {
@@ -151,6 +155,13 @@ export class RouteServer {
         if (!room) return respondJson(res, 404, { error: 'room not found' })
         if (typeof body.sessionId !== 'string' || body.sessionId === '') return respondJson(res, 400, { error: 'sessionId required' })
         const updated = await this.actions.setPrimarySession(room, body.sessionId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/delete-session') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') return respondJson(res, 400, { error: 'sessionId required' })
+        const updated = await this.actions.deleteSession(room, body.sessionId)
         return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
       }
       if (req.method === 'POST' && route === '/ai-room-ui/approve') {

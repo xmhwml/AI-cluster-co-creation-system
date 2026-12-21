@@ -89,11 +89,21 @@ window.__ModuleLoader__.load({
     }
 
     /** 房间聊天视图：用户气泡靠右 + 名字在右上角；AI 气泡靠左；同成员与其 AI 同色。 */
-    function RoomChat({ messages, memberId, embedded = false, fill = false }) {
+    function RoomChat({ messages, memberId, embedded = false, fill = false, hasMore = false, onLoadMore = null, loadingMore = false }) {
       const list = Array.isArray(messages) ? messages : []
-      const listNode = h('div', { style: fill
+      const [expanded, setExpanded] = React.useState({})
+      const listRef = React.useRef(null)
+      React.useEffect(() => {
+        const el = listRef.current
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight
+      }, [list.length])
+      const listNode = h('div', { ref: listRef, style: fill
         ? { display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }
         : { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: embedded ? 240 : 320, overflowY: 'auto', paddingRight: 2 } },
+        hasMore && onLoadMore
+          ? h('div', { style: { display: 'flex', justifyContent: 'center', paddingBottom: 2 } },
+              h('button', { style: smallButton, disabled: loadingMore, onClick: onLoadMore }, loadingMore ? '加载中…' : '加载更早的消息'))
+          : null,
         ...list.map(m => {
           const from = m.from || {}
           const time = m.ts ? new Date(m.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
@@ -103,11 +113,18 @@ window.__ModuleLoader__.load({
           }
           const isAi = from.kind === 'ai'
           const c = colorForMember(from.id, memberId)
-          return h('div', { key: m.seq || m.ts, style: { display: 'flex', justifyContent: isAi ? 'flex-start' : 'flex-end' } },
+          const key = m.seq || m.ts
+          const fullText = collapseRepeatedText(m.text)
+          const longText = fullText.length > 800
+          const shownText = longText && !expanded[key] ? fullText.slice(0, 800) + '…' : fullText
+          return h('div', { key, style: { display: 'flex', justifyContent: isAi ? 'flex-start' : 'flex-end' } },
             h('div', { style: { maxWidth: '82%', padding: '7px 10px', borderRadius: 12, background: c.bg, border: '1px solid ' + c.border } },
               h('div', { style: { fontSize: 11, fontWeight: 700, color: c.text, marginBottom: 3, textAlign: isAi ? 'left' : 'right' } },
                 (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
-              h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, collapseRepeatedText(m.text))))
+              h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, shownText),
+              longText
+                ? h('button', { style: { ...smallButton, marginTop: 4, padding: '2px 8px', fontSize: 11 }, onClick: () => setExpanded(prev => ({ ...prev, [key]: !prev[key] })) }, expanded[key] ? '收起' : '展开全文')
+                : null))
         }))
       if (embedded) return list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : listNode
       return h('div', { style: { marginTop: 12, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-tertiary, rgba(127,127,127,.04))' } },
@@ -151,14 +168,21 @@ window.__ModuleLoader__.load({
       '.ai-room-chat-frame [data-conversation-scroll] > *:not([data-composer-seat]) { display: none !important; }',
       '.ai-room-chat-frame [data-composer-seat] { position: static !important; }',
       '.ai-room-chat-frame [data-conversation-scroll] { padding-left: 0 !important; padding-right: 0 !important; }',
+      // 房间会话里把 DSH 空白会话的大标题（“词元成花, It Works”）和工区选择行也藏掉，只留下输入框。
+      '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] > *:not(:last-child) { display: none !important; }',
+      '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] { padding-bottom: 0 !important; }',
     ].join('\n')
 
     function RoomFrame({ children }) {
       const rootRef = React.useRef(null)
       const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
-      const [messages, setMessages] = React.useState([])
+      const [latest, setLatest] = React.useState([])
       const [memberId, setMemberId] = React.useState('')
+      const [hasMore, setHasMore] = React.useState(false)
+      const [loadingOlder, setLoadingOlder] = React.useState(false)
+      const [older, setOlder] = React.useState([])
+      const firstLoadRef = React.useRef(true)
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -171,7 +195,10 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [])
       React.useEffect(() => {
-        if (!sessionId) { setRoom(null); setMessages([]); return undefined }
+        firstLoadRef.current = true
+        setOlder([])
+        setHasMore(false)
+        if (!sessionId) { setRoom(null); setLatest([]); return undefined }
         let cancelled = false
         const load = () => {
           api('/state').then(st => {
@@ -179,15 +206,33 @@ window.__ModuleLoader__.load({
             const rooms = st.rooms || []
             const r = rooms.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
             setMemberId(st.memberId || '')
-            if (!r) { setRoom(null); setMessages([]); return undefined }
+            if (!r) { setRoom(null); setLatest([]); setOlder([]); return undefined }
             setRoom(r)
-            return api('/messages?roomId=' + encodeURIComponent(r.roomId)).then(v => { if (!cancelled) setMessages(v.messages || []) })
+            return api('/messages?roomId=' + encodeURIComponent(r.roomId) + '&max=120').then(v => {
+              if (cancelled) return
+              setLatest(v.messages || [])
+              if (firstLoadRef.current) { firstLoadRef.current = false; setHasMore(!!v.hasMore) }
+            })
           }).catch(() => {})
         }
         load()
         const timer = setInterval(load, 2500)
         return () => { cancelled = true; clearInterval(timer) }
       }, [sessionId])
+      const messages = older.concat(latest)
+      const loadOlder = () => {
+        if (!room || loadingOlder) return
+        const base = (older[0] && older[0].seq) || (latest[0] && latest[0].seq) || 0
+        if (!base) return
+        setLoadingOlder(true)
+        api('/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120&before=' + base)
+          .then(v => {
+            setOlder(prev => (v.messages || []).concat(prev))
+            setHasMore(!!v.hasMore)
+          })
+          .catch(() => {})
+          .finally(() => setLoadingOlder(false))
+      }
       if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
       return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0' } },
         h('style', null, ROOM_FRAME_CSS),
@@ -197,7 +242,7 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1 } }),
           h('span', { style: hintStyle }, '用户靠右 · AI 靠左 · 颜色区分成员')),
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-          h(RoomChat, { messages, memberId, embedded: true, fill: true })),
+          h(RoomChat, { messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder })),
         h('div', { style: { flexShrink: 0 } }, children))
     }
 
@@ -259,14 +304,15 @@ window.__ModuleLoader__.load({
         h('button', { style: { ...ghostButton, marginTop: 2 }, onClick: onClose }, '取消'))
     }
 
-    function RoomCard({ room, memberId, busy, onToggle, onLeave, onOpen, onNewSession, onSetPrimary, onApprove, onReject, onKick, onImport, titles = {} }) {
+    function RoomCard({ room, memberId, busy, onToggle, onLeave, onOpen, onNewSession, onSetPrimary, onDelete, onApprove, onReject, onKick, onImport, titles = {} }) {
       const self = room.members.find(m => m.id === memberId)
       const [picking, setPicking] = React.useState(false)
       const [importSource, setImportSource] = React.useState(null)
       const [copied, setCopied] = React.useState('')
       const [showPw, setShowPw] = React.useState(false)
-      const convs = room.sessions && room.sessions.length ? room.sessions : (room.localSessionId ? [room.localSessionId] : [])
-      const convName = sid => titles[sid] || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
+      const convs = Array.isArray(room.sessions) ? room.sessions : []
+      const cleanTitle = text => (/^【(房间|载入的历史对话)/.test(text || '') ? ('灵犀 ' + room.roomId) : (text || ''))
+      const convName = sid => cleanTitle(titles[sid]) || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
@@ -300,8 +346,8 @@ window.__ModuleLoader__.load({
         room.quotaOk === false ? h('div', { style: { ...hintStyle, marginTop: 6 } }, '本机额度暂时用尽：房间消息已暂停注入 AI（仍会显示在聊天里），恢复额度后在本对话发一条消息即可自动补上。') : null,
 
         h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '对话（房间工作区 · 可开多个对话）'),
-        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '新对话 / 新加入的成员会自动载入房间此前的对话记录（无需手动操作）'),
-        convs.length === 0 ? h('div', { style: hintStyle }, '还没有对话，点下方「＋ 新建对话」') : null,
+        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '与左侧「灵犀 ' + room.roomId + '」工作区的对话同步：左侧新建/删除这里也会同步；新对话会自动载入房间此前的记录'),
+        convs.length === 0 ? h('div', { style: hintStyle }, '还没有对话：点下方「＋ 新建对话」，或到左侧「灵犀 ' + room.roomId + '」工作区新建一个对话') : null,
         ...convs.map(sid => h('div', { key: sid, style: convRowStyle },
           h('span', { style: { ...dotStyle, background: sid === room.localSessionId ? '#34c77b' : '#9aa4b2' } }),
           h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, convName(sid)),
@@ -309,7 +355,13 @@ window.__ModuleLoader__.load({
           sid !== room.localSessionId
             ? h('button', { style: smallButton, disabled: busy, onClick: () => onSetPrimary(room.roomId, sid) }, '设为接收')
             : null,
-          h('button', { style: smallButton, onClick: () => onOpen(sid) }, '打开'))),
+          h('button', { style: smallButton, onClick: () => onOpen(sid) }, '打开'),
+          h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, title: '删除这个对话（左侧工作区同步移除）', onClick: () => {
+            const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
+              ? window.confirm('删除对话「' + convName(sid) + '」？\n它会从房间工作区和左侧工作区移除（归档，不再显示）；聊天记录仍保留在房间日志里。')
+              : true
+            if (ok) onDelete(room.roomId, sid)
+          } }, '删除'))),
         h('div', { style: { ...rowStyle, marginTop: 6, marginBottom: 0, flexWrap: 'wrap' } },
           h('button', { style: ghostButton, disabled: busy, onClick: () => onNewSession(room.roomId) }, '＋ 新建对话'),
           h('button', { style: ghostButton, disabled: busy, onClick: () => setPicking(v => !v) }, picking ? '收起列表' : '载入已有对话…'),
@@ -510,6 +562,7 @@ window.__ModuleLoader__.load({
                 return v
               }),
               onSetPrimary: (roomId, sessionId) => runQuiet(() => api('/set-primary', { roomId, sessionId })),
+              onDelete: (roomId, sessionId) => runQuiet(() => api('/delete-session', { roomId, sessionId })),
               onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
               onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
               onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),

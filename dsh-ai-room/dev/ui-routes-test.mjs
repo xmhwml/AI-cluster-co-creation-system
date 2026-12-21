@@ -14,6 +14,7 @@ const actions = {
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
   loadRoomHistory: async (r) => { calls.push(['loadRoomHistory']); return { loaded: 2, lastSeq: 5, room: r } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
+  deleteSession: async (r, sid) => { calls.push(['deleteSession', sid]); return r },
   approveMember: (r, mid) => { calls.push(['approveMember', mid]); return r },
   rejectMember: (r, mid) => { calls.push(['rejectMember', mid]); return r },
   kickMember: (r, mid) => { calls.push(['kickMember', mid]); return r },
@@ -109,8 +110,13 @@ check('POST import-session calls importSession and returns count', r.status === 
 r = await call('POST', '/ai-room-ui/load-history', { roomId: 'KXANSWSAQ4' })
 check('POST load-history returns loaded count', r.status === 200 && r.json.loaded === 2 && r.json.lastSeq === 5, JSON.stringify(r.json))
 
-r = await call('POST', '/ai-room-ui/set-primary', { roomId: 'KXANSWSAQ4', sessionId: 'session-2' })
-check('POST set-primary calls setPrimarySession', r.status === 200 && r.json.ok && lastCall()[0] === 'setPrimarySession' && lastCall()[1] === 'session-2', JSON.stringify(lastCall()))
+  r = await call('POST', '/ai-room-ui/set-primary', { roomId: 'KXANSWSAQ4', sessionId: 'session-2' })
+  check('POST set-primary calls setPrimarySession', r.status === 200 && r.json.ok && lastCall()[0] === 'setPrimarySession' && lastCall()[1] === 'session-2', JSON.stringify(lastCall()))
+
+  r = await call('POST', '/ai-room-ui/delete-session', { roomId: 'KXANSWSAQ4', sessionId: 'session-2' })
+  check('POST delete-session calls deleteSession', r.status === 200 && r.json.ok && lastCall()[0] === 'deleteSession' && lastCall()[1] === 'session-2', JSON.stringify(lastCall()))
+  r = await call('POST', '/ai-room-ui/delete-session', { roomId: 'KXANSWSAQ4' })
+  check('POST delete-session missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
 
 r = await call('POST', '/ai-room-ui/approve', { roomId: 'KXANSWSAQ4', memberId: 'm-pocket' })
 check('POST approve calls approveMember', r.status === 200 && r.json.ok && lastCall()[0] === 'approveMember' && lastCall()[1] === 'm-pocket', JSON.stringify(lastCall()))

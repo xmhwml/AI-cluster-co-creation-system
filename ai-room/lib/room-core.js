@@ -167,11 +167,15 @@ export class RoomHub {
   /** 房间工作区里的全部会话 id（含主对话）。 */
   roomSessionIds(room) {
     const ids = new Set()
-    if (room.workspaceId) {
-      const workspace = this.ctx.workspaceRegistry?.get?.(room.workspaceId)
-      if (workspace) for (const id of workspace.sessionIds) ids.add(id)
+    let archived = new Set()
+    try { archived = new Set(this.ctx.workspaceRegistry?.archivedSessionIds || []) } catch { /* registry unavailable */ }
+    const workspace = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
+    if (workspace) {
+      // 与左侧工作区保持一致：已归档/移出工作区的对话不再出现在房间对话列表里。
+      for (const id of workspace.sessionIds) if (!archived.has(id)) ids.add(id)
+    } else if (room.sessionId && !archived.has(room.sessionId)) {
+      ids.add(room.sessionId)
     }
-    if (room.sessionId) ids.add(room.sessionId)
     return [...ids]
   }
 
@@ -260,8 +264,8 @@ export class RoomHub {
     return true
   }
 
-  /** 读取房间聊天记录（面板聊天视图用）；含系统备注，按 seq 升序返回最近 max 条。 */
-  readChats(room, max = 150) {
+  /** 读取房间聊天记录（聊天视图用）；含系统备注，按 seq 升序返回 before 之前最近 max 条。 */
+  readChats(room, max = 150, before = 0) {
     const out = []
     try {
       const raw = nodeFs.readFileSync(nodePath.join(room.folder, 'room-log.jsonl'), 'utf8')
@@ -278,7 +282,8 @@ export class RoomHub {
         if (m.kind === 'chat' && typeof m.text === 'string') out.push(m)
       }
     }
-    return out.slice(-max).map(m => ({
+    const filtered = before > 0 ? out.filter(m => (Number(m.seq) || 0) < before) : out
+    return filtered.slice(-max).map(m => ({
       seq: m.seq || 0,
       ts: m.ts || 0,
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
