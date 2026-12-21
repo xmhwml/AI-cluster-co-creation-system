@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "title": { "en": "Lingxi plugins", "zh": "灵犀插件" },
+  "description": {
+    "en": "Plugin index for Lingxi (ai-room): a multi-computer shared room for DeepSeek Harness.",
+    "zh": "灵犀（ai-room）插件索引：DeepSeek Harness 多机共享房间。"
+  },
+  "plugins": [
+    {
+      "name": "dsh-ai-room",
+      "title": { "en": "Lingxi", "zh": "灵犀" },
+      "description": {
+        "en": "Join several DeepSeek Harness computers into one room: chats and AI replies stay in sync, shared files sync both ways, and each machine uses its own account.",
+        "zh": "多台电脑共用一个对话：10 位强房号 + 强密码 + 房主审批，房间即工作区可开多个对话，消息与文件双向同步，支持跨网中继与任意 AI 的 MCP 接入。"
+      },
+      "icon": "icon.svg",
+      "author": "xmhwml",
+      "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
+      "repository": { "url": "https://github.com/xmhwml/AI-cluster-co-creation-system", "directory": "dsh-ai-room" },
+      "versions": [
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1797854594,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "1da070becdb81011d6e928fcf185d295459c2932",
+            "path": "dsh-ai-room"
+          },
+          "engines": { "dsh": "^0.3.0-rc.3" }
+        }
+      ]
+    }
+  ]
+}
