@@ -1,0 +1,32 @@
+// 更新插件市场索引 dsh-ai-room/market/index.json（Git 源）。
+// 用法（在仓库根目录已提交后运行）：node scripts/make-index.mjs
+// 读取 dsh-ai-room/package.json 的 version，取 git HEAD 的 commit 与提交时间，
+// upsert 到索引里该插件的 versions（保留旧版本条目），然后写回索引文件。
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'dsh-ai-room', 'package.json'), 'utf8'))
+const commit = git('rev-parse', 'HEAD')
+const ts = Number(git('show', '-s', '--format=%ct', commit))
+const indexPath = path.join(root, 'dsh-ai-room', 'market', 'index.json')
+const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
+const plugin = index.plugins.find(p => p.name === pkg.name)
+if (!plugin) throw new Error('index.json 里没有插件 ' + pkg.name)
+const entry = {
+  version: pkg.version,
+  publishTimestamp: ts,
+  source: {
+    type: 'git',
+    url: String(pkg.repository.url).replace(/\.git$/, ''),
+    commit,
+    path: 'dsh-ai-room',
+  },
+}
+if (pkg.engines && pkg.engines.dsh) entry.engines = { dsh: pkg.engines.dsh }
+plugin.versions = [entry, ...plugin.versions.filter(v => v.version !== pkg.version)]
+fs.writeFileSync(indexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
+console.log('updated index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7))
