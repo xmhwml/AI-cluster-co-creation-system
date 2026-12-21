@@ -4,6 +4,28 @@
 >
 > 同仓库的 [`dsh-ai-room/`](../dsh-ai-room) 是**词元工坊插件版**（带面板、工作区集成）；两版共用同一套房间协议，可互通。
 
+## 一句话安装
+
+前提：电脑上有 **Node 18+**（nodejs.org）和能执行命令的 AI 客户端。直接对你的 AI 说：
+
+> 帮我安装 ai-room MCP
+
+让 AI 执行对应一行命令即可（脚本会下载文件到 `~/.ai-room`，并自动把 `ai-room` MCP 注册进检测到的客户端）：
+
+**Windows**（Claude Desktop / Cursor / Cline 自动注册，Claude Code 自动 `claude mcp add`）：
+
+```powershell
+irm https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.ps1 | iex
+```
+
+**macOS / Linux**：
+
+```bash
+curl -fsSL https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.sh | bash
+```
+
+装完**重启 AI 客户端**，AI 就会多出 15 个 `room_*` 工具，然后对它说「创建房间」或「用房号 XXX 加入房间」即可。
+
 ## 包含什么
 
 ```

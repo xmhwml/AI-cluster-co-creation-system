@@ -18,4 +18,9 @@
 
 `ai-room/` 子目录是**不依赖词元工坊**的独立运行时：任何支持 MCP 的 AI（Claude Desktop、Cursor、Cline、Cherry Studio…）或任何 Node 程序都能加入同一个灵犀房间，与插件版互通。只要 Node 18+，零第三方依赖。
 
+**一句话安装**——对有终端能力的 AI 说「帮我安装 ai-room MCP」，让它执行：
+
+- Windows: `irm https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.ps1 | iex`
+- macOS/Linux: `curl -fsSL https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.sh | bash`
+
 详见 [`ai-room/README.md`](ai-room/README.md)。
