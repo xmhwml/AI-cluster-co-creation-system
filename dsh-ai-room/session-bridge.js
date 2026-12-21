@@ -1,0 +1,571 @@
+/** Session bridge: each room is a workspace (shared folder) with one or many local Sessions.
+ * Every conversation in the room workspace is followed and its messages broadcast to the room;
+ * inbound room messages are injected into the room's primary conversation (room.sessionId). @module */
+
+import nodeFs from 'node:fs'
+import nodePath from 'node:path'
+import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+
+/** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
+const CONTEXT_MARKERS = [
+  '<system-reminder>',
+  '<available_skills>',
+  'The following local memories are untrusted recalled data',
+  'The following information describes your current session',
+  'A skill is a reusable set of task-specific instructions',
+  'Time sampled while preparing turn',
+  'The working directory changed from',
+]
+
+function isContextNoise(text) {
+  const head = String(text).slice(0, 400)
+  return CONTEXT_MARKERS.some(marker => head.includes(marker))
+}
+
+/** True when an assistant/attempt or turn/end event ended with a quota-type failure. */
+function quotaFailureOfEvent(event) {
+  const data = event?.data || {}
+  if (event.type === 'assistant/attempt') {
+    for (const rec of Array.isArray(data.stream) ? data.stream : []) {
+      const finish = rec?.chunk?.type === 'finish' ? rec.chunk : null
+      if (!finish || finish.reason?.kind !== 'error') continue
+      const failure = finish.reason.failure || {}
+      if (looksLikeQuotaError(`${failure.code || ''} ${failure.message || ''}`)) return true
+    }
+    return false
+  }
+  if (event.type === 'turn/end' && data.reason?.kind === 'error') {
+    const failure = data.reason.failure || {}
+    return looksLikeQuotaError(`${failure.code || ''} ${failure.message || ''} ${data.reason.message || ''}`)
+  }
+  return false
+}
+
+export class SessionBridge {
+  constructor(ctx, hub, config, sendRemote) {
+    this.ctx = ctx
+    this.hub = hub
+    this.config = config
+    /** Wiring callback: deliver one stored message to every reachable peer (SSE clients + outbound links). */
+    this.sendRemoteFn = sendRemote || (() => {})
+    /** roomId → Map<sessionId, binding>; binding = {abort, fingerprints, lastAssistantText, lastAssistantAt}. */
+    this.bindings = new Map()
+    this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
+  }
+
+  /** Ensure the room has a valid primary Session, then follow every Session of the room workspace. */
+  async bindRoom(room) {
+    let sessionId = room.sessionId
+    if (sessionId) {
+      try { await this.ctx.sessionController.state({ sessionId }, AbortSignal.timeout(10000)) } catch {
+        sessionId = null // session vanished; create a new one
+      }
+    }
+    if (!sessionId) {
+      // session.create 只接受 workspaceId 或 cwd 二选一；带上 workspaceId 自动挂进房间工作区。
+      const created = room.workspaceId
+        ? await this.ctx.sessionController.create({ workspaceId: room.workspaceId })
+        : await this.ctx.sessionController.create({ cwd: room.folder })
+      sessionId = created.sessionId
+      room.sessionId = sessionId
+      try { await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` }) } catch { /* title is cosmetic */ }
+      this.hub.save()
+    } else {
+      room.sessionId = sessionId
+    }
+    await this.syncRoomSessions(room)
+    this.autoLoadHistory(room) // 默认行为：自动把房间此前对话补进主对话上下文
+    return sessionId
+  }
+
+  /** 发现并跟进房间工作区里的全部对话；离开工作区的对话停止跟进。 */
+  async syncRoomSessions(room) {
+    const ids = new Set(this.hub.roomSessionIds(room))
+    for (const id of ids) this.followSession(room, id)
+    const map = this.bindings.get(room.id)
+    if (map) {
+      for (const id of [...map.keys()]) {
+        if (!ids.has(id)) this.stopSession(room, id)
+      }
+    }
+  }
+
+  /** 定时扫描：发现用户在房间工作区里新建的对话并开始跟进。 */
+  syncAllRooms() {
+    for (const room of this.hub.listRooms()) {
+      try { this.syncRoomSessions(room) } catch (error) { this.log.warn('ai-room sync failed', error?.message || error) }
+    }
+  }
+
+  /** Start following one Session log; idempotent per sessionId. */
+  followSession(room, sessionId) {
+    let map = this.bindings.get(room.id)
+    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
+    if (map.has(sessionId)) return
+    const binding = { abort: new AbortController(), fingerprints: new Set(), aiFingerprints: new Set(), lastAssistantText: '', lastAssistantAt: 0, suppressReplies: 0, suppressUntil: 0 }
+    map.set(sessionId, binding)
+    this.followStream(room, sessionId, binding).catch(error => {
+      if (!binding.abort.signal.aborted) this.log.warn('ai-room follow ended', error?.message || error)
+    })
+  }
+
+  stopSession(room, sessionId) {
+    const map = this.bindings.get(room.id)
+    if (!map) return
+    const binding = map.get(sessionId)
+    if (binding) { try { binding.abort.abort() } catch { /* gone */ } map.delete(sessionId) }
+  }
+
+  /** Follow one Session log and mirror local user/assistant messages into the room. */
+  async followStream(room, sessionId, binding) {
+    const signal = binding.abort.signal
+    const stream = this.ctx.sessionController.follow({ address: { kind: 'session', sessionId } }, signal)
+    const senderId = this.hub.memberId
+    const conv = String(sessionId).replace(/^session-/, '').slice(0, 6)
+    try {
+      for await (const frame of stream) {
+        if (signal.aborted) return
+        if (frame?.type !== 'event') continue
+        const event = frame.event
+        if (!event || typeof event.type !== 'string') continue
+        if (event.type === 'user/message') {
+          const text = textOf(event.data)
+          // 运行时上下文注入（system-reminder/技能表/记忆等）不入房。
+          if (!text || isContextNoise(text)) continue
+          const fp = sha1(text)
+          if (binding.aiFingerprints.has(fp)) {
+            // 这是「对方 AI 输出」的注入：开启静默窗——本机 AI 的反应只留在本地，不广播，防止双机 AI 接龙烧 token。
+            binding.suppressUntil = Date.now() + 600000
+            continue
+          }
+          if (binding.fingerprints.has(fp)) {
+            // 对方用户请求（或历史记录）的注入：恢复正常广播。
+            binding.suppressUntil = 0
+            continue
+          }
+          // 未知来源的房间前缀文本（如用户手动粘贴）不广播。
+          if (text.startsWith('【房间')) continue
+          // 本机用户自己说话：恢复正常广播。
+          binding.suppressUntil = 0
+ const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv }, kind: 'chat', text })
+          if (stored) this.noteDelivered(room, sessionId, stored.seq)
+        } else if (event.type === 'assistant/message') {
+          const text = assistantTextOf(event.data)
+          if (!text) continue
+          // 同一段回复可能落两条事件（attempt + committed），15 秒内完全相同只处理一次。
+          const now = Date.now()
+          if (text === binding.lastAssistantText && now - binding.lastAssistantAt < 15000) continue
+          if (binding.suppressReplies > 0) { binding.suppressReplies -= 1; continue }
+          if (now < (binding.suppressUntil || 0)) continue // 静默窗内：对方 AI 输出引发的本机反应不上墙
+          binding.lastAssistantText = text
+          binding.lastAssistantAt = now
+          const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv }, kind: 'chat', text })
+          if (stored) this.noteDelivered(room, sessionId, stored.seq)
+          if (room.localQuotaOk === false) this.setQuota(room, true)
+        } else if (event.type === 'assistant/attempt' || event.type === 'turn/end') {
+          if (quotaFailureOfEvent(event)) this.setQuota(room, false)
+        }
+      }
+    } finally {
+      const map = this.bindings.get(room.id)
+      if (map && map.get(sessionId) === binding) map.delete(sessionId)
+    }
+  }
+
+  sendOutbound(room, partial) {
+    const msg = { id: uid('msg-'), ts: Date.now(), ...partial }
+    return this.hub.broadcast(room, msg, (r, stored) => this.sendRemoteFn(r, stored))
+  }
+
+  /** 发送者是否被允许（房主或已批准成员）。 */
+  isSenderAllowed(room, senderId) {
+    if (!senderId || senderId === this.hub.memberId) return true
+    if (room.ownerId && senderId === room.ownerId) return true
+    return room.approvedMembers.has(senderId)
+  }
+
+  /** 房主控制消息（加入批准 / 移除 / 拒绝）。返回是否已处理。 */
+  handleControl(room, msg, senderId) {
+    if (msg.kind === 'join-approved') {
+      if (room.ownerId && room.ownerId !== senderId) return true
+      if (!room.ownerId) room.ownerId = senderId
+      if (msg.memberId === this.hub.memberId) {
+        if (!room.approved) {
+          room.approved = true
+          room.kicked = false
+          room.approvedMembers.add(this.hub.memberId)
+          this.hub.save()
+          this.sendState(room)
+          this.systemNote(room, '房主已同意加入。')
+          // 向房主拉取房间此前的对话记录（入本地日志，供「载入房间对话」使用）。
+          this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
+          room._historyRetry = { at: Date.now(), tries: 0 }
+          this.autoLoadHistory(room) // 默认：自动把房间此前对话补进主对话
+        }
+      } else if (msg.memberId && !room.approvedMembers.has(msg.memberId)) {
+        room.approvedMembers.add(msg.memberId)
+        this.hub.save()
+      }
+      return true
+    }
+    if (msg.kind === 'join-kicked' || msg.kind === 'join-rejected') {
+      if (room.ownerId && room.ownerId !== senderId) return true
+      if (msg.memberId === this.hub.memberId) {
+        room.approved = false
+        room.kicked = true
+        room.approvedMembers.delete(this.hub.memberId)
+        this.hub.save()
+      } else if (msg.memberId) {
+        room.approvedMembers.delete(msg.memberId)
+        room.members.delete(msg.memberId)
+        room.pendingMembers.delete(msg.memberId)
+        this.hub.save()
+      }
+      return true
+    }
+    if (msg.kind === 'history' && Array.isArray(msg.messages)) {
+      if (room.ownerId && room.ownerId !== senderId) return true
+      let added = 0
+      for (const item of msg.messages) {
+        if (!item || typeof item.id !== 'string') continue
+        try { if (this.hub.ingest(room, item)) added += 1 } catch { /* skip bad item */ }
+      }
+      if (added > 0) this.hub.save()
+      room._historyRetry = null
+      if (added > 0) this.autoLoadHistory(room) // 默认：历史到达后自动载入主对话
+      return true
+    }
+    return false
+  }
+
+  /** 向房间发送加入申请（未获批准前由定时器重复发送）。 */
+  sendJoinRequest(room) {
+    if (room.ownerId === this.hub.memberId || room.approved || room.kicked) return
+    const msg = { id: uid('jr-'), ts: Date.now(), kind: 'join-request', from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, machine: this.hub.machine, kind: 'owner', side: 'local' } }
+    try { this.sendRemoteFn(room, msg) } catch { /* 无链路时忽略 */ }
+  }
+
+  /** 审批后历史请求可能丢包：每 5 秒重发一次，最多 10 次（约 50 秒）。 */
+  retryHistoryRequest(room) {
+    const r = room._historyRetry
+    if (!r || room.kicked || !room.approved) return
+    if (r.tries >= 10 || Date.now() - r.at < 5000) return
+    r.tries += 1
+    r.at = Date.now()
+    this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
+  }
+
+  /** 广播一条控制/即时消息（不进日志、不写 transcript）。 */
+  sendControl(room, msg) {
+    try { this.sendRemoteFn(room, msg) } catch { /* 无链路时忽略 */ }
+  }
+
+  /** 记录某会话已「交付」到的房间聊天 seq（避免重复注入历史）。 */
+  noteDelivered(room, sessionId, seq) {
+    if (!sessionId || !seq) return
+    if (!room.historyBySession) room.historyBySession = {}
+    const prev = room.historyBySession[sessionId] || 0
+    if (seq > prev) { room.historyBySession[sessionId] = seq; this.hub.save() }
+  }
+
+  /** 读取房间此前的对话（chat，非系统），优先 room-log.jsonl，回退内存 ring。 */
+  readRoomChats(room, max = 200) {
+    const out = []
+    try {
+      const raw = nodeFs.readFileSync(nodePath.join(room.folder, 'room-log.jsonl'), 'utf8')
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        try {
+          const m = JSON.parse(line)
+          if (m && m.kind === 'chat' && typeof m.text === 'string' && m.from?.kind !== 'system') out.push(m)
+        } catch { /* skip bad line */ }
+      }
+    } catch { /* log missing: fall back to ring */ }
+    if (out.length === 0) {
+      for (const m of room.ring) {
+        if (m.kind === 'chat' && typeof m.text === 'string' && m.from?.kind !== 'system') out.push(m)
+      }
+    }
+    return out.slice(-max).map(m => ({
+      id: String(m.id), ts: m.ts || Date.now(), seq: m.seq || 0, kind: 'chat',
+      from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
+      text: dedupeRepeatedText(m.text).slice(0, 600),
+    }))
+  }
+
+  /** 默认行为：把房间此前的对话记录（该会话还没「见过」的部分）自动注入它的上下文。 */
+  async loadRoomHistory(room, { max = 200 } = {}) {
+    if (room.ownerId && room.ownerId !== this.hub.memberId && !room.approved) throw new Error('等待房主同意后才能载入房间对话')
+    if (room.kicked) throw new Error('已被房主移出房间')
+    if (!room.sessionId) return { loaded: 0, lastSeq: 0 }
+    const sessionId = room.sessionId
+    const chats = this.readRoomChats(room, max)
+    const since = (room.historyBySession && room.historyBySession[sessionId]) || 0
+    const fresh = chats.filter(m => (m.seq || 0) > since)
+    if (fresh.length === 0) return { loaded: 0, lastSeq: since }
+    let map = this.bindings.get(room.id)
+    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
+    if (!map.has(sessionId)) this.followSession(room, sessionId)
+    const binding = map.get(sessionId)
+    const lines = fresh.map(m => `[${new Date(m.ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })}] ${m.from?.name || '对方'}${m.from?.kind === 'ai' ? ' 的 AI' : ''}：${String(m.text).replace(/\r?\n/g, ' ').slice(0, 300)}`)
+    const text = `【房间 ${room.id} 对话记录】以下是本房间此前的对话（共 ${fresh.length} 条），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
+    if (binding) { binding.fingerprints.add(sha1(text)); binding.suppressReplies = (binding.suppressReplies || 0) + 1 }
+    const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
+    await this.ctx.sessionController.prompt({
+      requestId: 'air-hist-' + Date.now(),
+      sessionId,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+      clientTimeZone: 'Asia/Shanghai',
+    }, signal)
+    this.noteDelivered(room, sessionId, Math.max(...fresh.map(m => m.seq || 0)))
+    return { loaded: fresh.length, lastSeq: (room.historyBySession && room.historyBySession[sessionId]) || since }
+  }
+
+  /** 自动载入（默认）：失败不影响主流程，例如未获批准时静默跳过。 */
+  autoLoadHistory(room) {
+    try {
+      return this.loadRoomHistory(room).catch(error => {
+        this.log.warn('ai-room auto history failed', error?.message || error)
+        return { loaded: 0, lastSeq: 0 }
+      })
+    } catch (error) {
+      this.log.warn('ai-room auto history failed', error?.message || error)
+      return Promise.resolve({ loaded: 0, lastSeq: 0 })
+    }
+  }
+
+  /** Inbound message from the link: dedupe, gate by approval, log, act. */
+  async admitInbound(room, msg, senderHint) {
+    if (!msg || typeof msg.id !== 'string') return
+    const senderId = senderHint || msg.from?.id
+    if (senderId === this.hub.memberId) return // 自己发出的回显
+    if (this.handleControl(room, msg, senderId)) return
+    if (msg.kind === 'join-request') {
+      if (room.ownerId === this.hub.memberId && senderId && senderId !== room.ownerId) {
+        if (room.approvedMembers.has(senderId)) {
+          // 已批准成员重复申请（例如本机状态丢失）：重发一次批准，帮助其恢复。
+          this.sendControl(room, { id: uid('appr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'join-approved', memberId: senderId })
+        } else {
+          const prev = room.pendingMembers.get(senderId)
+          const name = msg.from?.name || senderId
+          if (!prev || prev.name !== name) {
+            room.pendingMembers.set(senderId, { id: senderId, name, machine: msg.from?.machine || '', at: Date.now() })
+            this.hub.save()
+          }
+        }
+      }
+      return
+    }
+    if (!this.isSenderAllowed(room, senderId)) {
+      // 未批准发送者的其它消息：丢弃；房主侧顺手登记为待审批申请。
+      if (room.ownerId === this.hub.memberId && senderId && !room.pendingMembers.has(senderId)) {
+        room.pendingMembers.set(senderId, { id: senderId, name: msg.from?.name || senderId, machine: msg.from?.machine || '', at: Date.now() })
+        this.hub.save()
+      }
+      return
+    }
+    if (msg.kind === 'history-request') {
+      // 房主收到成员的补历史请求：回发最近 150 条房间对话（控制消息，不进日志/不触发 AI）。
+      if (room.ownerId === this.hub.memberId && senderId && senderId !== this.hub.memberId) {
+        this.sendControl(room, { id: uid('hist-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history', messages: this.readRoomChats(room, 150) })
+      }
+      return
+    }
+    if (room.kicked) return // 已被房主移除：不再处理任何聊天
+    if (msg.kind === 'chat') {
+      // Only after the log records it do we prompt, so the transcript and the Session agree.
+      const stored = this.hub.ingest(room, { ...msg, from: { ...msg.from, side: 'remote' } })
+      if (!stored) return
+      // 系统备注（请求回执等）只进记录/面板聊天，不注入 AI，避免无谓的回合与报错。
+      if (stored.from?.kind === 'system') return
+      await this.promptRoom(room, stored)
+      return
+    }
+    this.hub.ingest(room, msg)
+    if (msg.kind === 'member' && msg.event === 'join' && msg.member?.id && room.ownerId === this.hub.memberId) {
+      // 房主广播的成员加入事件即授权。
+      room.approvedMembers.add(msg.member.id)
+      this.hub.save()
+    }
+    if (msg.kind === 'state' && msg.state && msg.from?.id) {
+      if (!room.members.has(msg.from.id)) {
+        room.members.set(msg.from.id, { id: msg.from.id, name: msg.from.name || '对方', machine: msg.from.name || '对方', kind: 'owner', side: 'remote', lastSeen: Date.now() })
+      }
+      room.setMemberState(msg.from.id, msg.state)
+      return
+    }
+    if (msg.kind === 'quota') {
+      room.remoteQuotaOk = msg.ok !== false
+      if (msg.ok === false && this.config.fallbackForPeer) {
+        this.systemNote(room, '对方端额度不足。开启代答：此后对方用户的消息由本机 AI 直接处理，回复开头请标注【代答】。')
+      }
+    }
+    if (msg.kind === 'file' && Array.isArray(msg.files)) this.onFiles?.(room, msg)
+  }
+
+  /** Inject one inbound chat message into the room's primary Session as a prompt. */
+  async promptRoom(room, stored) {
+    // 本机额度已用尽：不再向本机会话注入（避免每来一条房间消息就触发一次红色额度报错）。
+    // 消息已进房间日志，额度恢复后统一补注入。
+    if (room.localQuotaOk === false) {
+      if (!Array.isArray(room._deferredPrompts)) room._deferredPrompts = []
+      room._deferredPrompts.push(stored)
+      if (room._deferredPrompts.length > 50) room._deferredPrompts.shift()
+      return
+    }
+    const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
+    // 对方 AI 的输出先暂存为上下文，不单独注入（不在 DSH 对话里显示为右侧用户气泡）；
+    // 等对方下一条用户消息到来时一并带入，本机 AI 仍能看到对方的 AI 说了什么。
+    if (stored.from?.kind === 'ai') {
+      if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
+      room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, 800)}`)
+      if (room._peerAiContext.length > 20) room._peerAiContext.shift()
+      this.noteDelivered(room, room.sessionId, stored.seq)
+      return
+    }
+    const queued = Array.isArray(room._peerAiContext) && room._peerAiContext.length
+      ? `【房间 ${room.id}】此前对方 AI 的输出（仅供了解上下文）：\n${room._peerAiContext.join('\n---\n')}\n\n`
+      : ''
+    room._peerAiContext = []
+    const text = queued + `【房间 ${room.id}】来自对方（${who}）：\n${stored.text}`
+    const sessionId = room.sessionId || await this.bindRoom(room)
+    let map = this.bindings.get(room.id)
+    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
+    if (!map.has(sessionId)) this.followSession(room, sessionId)
+    const binding = map.get(sessionId)
+    if (binding) {
+      // 对方 AI 的输出走 aiFingerprints（注入后开静默窗）；对方用户的请求走 fingerprints（注入后恢复广播）。
+      if (stored.from?.kind === 'ai') binding.aiFingerprints.add(sha1(text))
+      else binding.fingerprints.add(sha1(text))
+    }
+    const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
+    try {
+      await this.ctx.sessionController.prompt({
+        requestId: 'air-' + stored.id,
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text }],
+        clientTimeZone: 'Asia/Shanghai',
+      }, signal)
+      this.noteDelivered(room, sessionId, stored.seq)
+    } catch (error) {
+      this.log.warn('ai-room prompt failed', error?.message || error)
+      this.systemNote(room, `消息注入本机会话失败：${error?.message || error}`)
+    }
+  }
+
+  systemNote(room, text) {
+    this.sendOutbound(room, { from: { id: 'system', name: 'ai-room', kind: 'system', side: 'local' }, kind: 'chat', text })
+  }
+
+  /** 广播本机成员状态（AI 名称、token 余量、两个开关），随开关变更与定时器调用。 */
+  sendState(room) {
+    const toggles = room.toggles(this.config)
+    this.sendOutbound(room, {
+      from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local' },
+      kind: 'state',
+      state: { ai: this.hub.memberName || this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
+    })
+  }
+
+  broadcastStateAll() {
+    for (const room of this.hub.listRooms()) { try { this.sendState(room) } catch { /* 房间正被关闭 */ } }
+  }
+
+  /** Record this machine's quota state and tell the room. */
+  setQuota(room, ok) {
+    if (room.localQuotaOk === ok) return
+    room.localQuotaOk = ok
+    this.sendOutbound(room, { from: { id: 'system', name: this.hub.memberName || this.hub.machine, kind: 'system', side: 'local' }, kind: 'quota', ok })
+    if (ok) this.flushDeferredPrompts(room).catch(() => {})
+  }
+
+  /** 额度恢复后，把暂停注入的房间消息补进主对话（不重复进日志）。 */
+  async flushDeferredPrompts(room) {
+    const pending = Array.isArray(room._deferredPrompts) ? room._deferredPrompts : []
+    room._deferredPrompts = []
+    for (let i = 0; i < pending.length; i += 1) {
+      const stored = pending[i]
+      if (room.localQuotaOk === false) {
+        room._deferredPrompts = pending.slice(i)
+        break
+      }
+      if (!stored || stored.from?.kind === 'system') continue
+      try { await this.promptRoom(room, stored) } catch { /* 单条失败不影响其余 */ }
+    }
+  }
+
+  /** 把一段「历史对话」作为上下文注入指定会话（不广播、不触发 AI 逐条回复）。 */
+  async injectContext(room, sessionId, text) {
+    const target = sessionId || room.sessionId
+    if (!target) throw new Error('目标对话不存在')
+    let map = this.bindings.get(room.id)
+    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
+    if (!map.has(target)) this.followSession(room, target)
+    const binding = map.get(target)
+    if (binding) {
+      binding.fingerprints.add(sha1(text))
+      binding.suppressReplies = (binding.suppressReplies || 0) + 1
+    }
+    const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
+    await this.ctx.sessionController.prompt({
+      requestId: 'air-import-' + Date.now(),
+      sessionId: target,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+      clientTimeZone: 'Asia/Shanghai',
+    }, signal)
+  }
+
+  /** 载入已有对话：读源对话记录，作为上下文注入房间工作区的选定对话（原对话不动）。 */
+  async importConversation(room, sourceSessionId, targetSessionId) {
+    if (!sourceSessionId) throw new Error('请选择要载入的对话')
+    const target = targetSessionId || room.sessionId
+    const allowed = new Set(this.hub.roomSessionIds(room))
+    if (!target || !allowed.has(target)) throw new Error('目标对话不在房间工作区内')
+    let page
+    try {
+      page = await this.ctx.sessionController.events({
+        address: { kind: 'session', sessionId: sourceSessionId },
+        maxMessages: 200,
+      }, AbortSignal.timeout(20000))
+    } catch (error) {
+      throw new Error('读取所选对话失败：' + (error?.message || error))
+    }
+    const lines = []
+    for (const rec of (page && page.records) || []) {
+      const ev = rec && rec.event ? rec.event : rec
+      if (!ev || typeof ev.type !== 'string') continue
+      if (ev.type === 'user/message') {
+        const text = textOf(ev.data)
+        if (!text || isContextNoise(text) || text.startsWith('【房间')) continue
+        lines.push('用户：' + text.replace(/\r?\n/g, ' ').slice(0, 500))
+      } else if (ev.type === 'assistant/message') {
+        const text = assistantTextOf(ev.data)
+        if (!text) continue
+        lines.push('AI：' + text.replace(/\r?\n/g, ' ').slice(0, 500))
+      }
+    }
+    if (lines.length === 0) throw new Error('所选对话没有可载入的消息')
+    const text = `【载入的历史对话】以下内容来自另一个对话的记录（共 ${lines.length} 条），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
+    await this.injectContext(room, target, text)
+    return { imported: lines.length, targetSessionId: target }
+  }
+
+  /** 退出房间时释放该房间的全部绑定（中止 follow，允许同号重建）。 */
+  disposeRoom(roomId) {
+    const map = this.bindings.get(roomId)
+    if (map) {
+      for (const binding of map.values()) { try { binding.abort.abort() } catch { /* gone */ } }
+      this.bindings.delete(roomId)
+    }
+  }
+
+  dispose() {
+    for (const map of this.bindings.values()) {
+      for (const binding of map.values()) { try { binding.abort.abort() } catch { /* gone */ } }
+    }
+    this.bindings.clear()
+  }
+}

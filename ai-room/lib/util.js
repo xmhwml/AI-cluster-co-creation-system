@@ -119,6 +119,20 @@ export function assistantTextOf(data) {
   return textOf(data)
 }
 
+/** Collapse a text that is the same block repeated twice (old duplicated room-log entries). */
+export function dedupeRepeatedText(text) {
+  const t = String(text ?? '')
+  if (t.length < 12) return t
+  const mid = Math.floor(t.length / 2)
+  for (let cut = mid - 2; cut <= mid + 2; cut += 1) {
+    if (cut <= 4) continue
+    const a = t.slice(0, cut).replace(/\s+$/, '')
+    const b = t.slice(cut).replace(/^\s+/, '')
+    if (a.length > 3 && a === b) return a
+  }
+  return t
+}
+
 /** Quota/billing failure heuristic for error payloads. */
 export function looksLikeQuotaError(text) {
   return /(insufficient|balance|余额不足|配额|额度|quota|402|budget|exceeded)/i.test(String(text))

@@ -74,6 +74,20 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** 旧日志里可能残留「同一段文字重复两遍」，显示时折叠成一份。 */
+    function collapseRepeatedText(text) {
+      const t = String(text ?? '')
+      if (t.length < 12) return t
+      const mid = Math.floor(t.length / 2)
+      for (let cut = mid - 2; cut <= mid + 2; cut += 1) {
+        if (cut <= 4) continue
+        const a = t.slice(0, cut).replace(/\s+$/, '')
+        const b = t.slice(cut).replace(/^\s+/, '')
+        if (a.length > 3 && a === b) return a
+      }
+      return t
+    }
+
     /** 房间聊天视图：用户气泡靠右 + 名字在右上角；AI 气泡靠左；同成员与其 AI 同色。 */
     function RoomChat({ messages, memberId }) {
       const list = Array.isArray(messages) ? messages : []
@@ -94,7 +108,7 @@ window.__ModuleLoader__.load({
               h('div', { style: { maxWidth: '82%', padding: '7px 10px', borderRadius: 12, background: c.bg, border: '1px solid ' + c.border } },
                 h('div', { style: { fontSize: 11, fontWeight: 700, color: c.text, marginBottom: 3, textAlign: isAi ? 'left' : 'right' } },
                   (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
-                h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, String(m.text ?? ''))))
+                h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, collapseRepeatedText(m.text))))
           })))
     }
 
