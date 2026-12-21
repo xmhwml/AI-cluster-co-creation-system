@@ -22,7 +22,16 @@
       "icon": "icon.svg",
       "author": "xmhwml",
       "metadata": {
-        "keywords": ["dsh-ai-room", "灵犀", "Lingxi", "ai-room", "多机协作", "共享对话", "协作", "房间"]
+        "keywords": [
+          "dsh-ai-room",
+          "灵犀",
+          "Lingxi",
+          "ai-room",
+          "多机协作",
+          "共享对话",
+          "协作",
+          "房间"
+        ]
       },
       "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
       "repository": {
@@ -30,6 +39,19 @@
         "directory": "dsh-ai-room"
       },
       "versions": [
+        {
+          "version": "1.2.3",
+          "publishTimestamp": 1797869012,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "c8694583856953b97aee5c030025891a7c5fb52a",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
         {
           "version": "1.2.2",
           "publishTimestamp": 1797867929,
