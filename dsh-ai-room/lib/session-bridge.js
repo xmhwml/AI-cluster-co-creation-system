@@ -61,12 +61,24 @@ export class SessionBridge {
         sessionId = null // session vanished; create a new one
       }
     }
+    // 房间主对话必须在房间工作区内；如果它指向了别的（被早期「载入」绑进来的）对话，
+    // 不把它当成房间主对话，改为房间工作区里的现有对话或新建一个。
+    if (sessionId) {
+      const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
+      if (ws && !ws.sessionIds.includes(sessionId)) sessionId = null
+    }
     if (!sessionId) {
-      // session.create 只接受 workspaceId 或 cwd 二选一；带上 workspaceId 自动挂进房间工作区。
-      const created = room.workspaceId
-        ? await this.ctx.sessionController.create({ workspaceId: room.workspaceId })
-        : await this.ctx.sessionController.create({ cwd: room.folder })
-      sessionId = created.sessionId
+      const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
+      const existing = ws && Array.isArray(ws.sessionIds) && ws.sessionIds.length ? ws.sessionIds[0] : null
+      if (existing) {
+        sessionId = existing
+      } else {
+        // session.create 只接受 workspaceId 或 cwd 二选一；带上 workspaceId 自动挂进房间工作区。
+        const created = room.workspaceId
+          ? await this.ctx.sessionController.create({ workspaceId: room.workspaceId })
+          : await this.ctx.sessionController.create({ cwd: room.folder })
+        sessionId = created.sessionId
+      }
       room.sessionId = sessionId
       try { await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` }) } catch { /* title is cosmetic */ }
       this.hub.save()

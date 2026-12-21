@@ -82,7 +82,7 @@ const check = (label, cond, detail) => {
 }
 
 // 1) apply 注册槽位
-check('apply registers main + sidebar slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function', Object.keys(registered).join(','))
+check('apply registers main + sidebar + conversation dock slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.input.dock'] === 'function', Object.keys(registered).join(','))
 
 // 2) 无房间时渲染
 try {
@@ -130,13 +130,28 @@ try {
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 buttons', text.includes('复制房间信息') && text.includes('复制邀请串'), text.slice(0, 500))
   check('RoomCard renders conv rows + 主对话 chip', text.includes('主对话') && text.includes('新建对话'), text.slice(0, 500))
-  const chatText = renderPanel([fakeState, { KXANSWSAQ4: [
+  check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
+} catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
+
+// 4) 左侧对话区 dock：当前会话属于某个房间时渲染房间聊天（用户靠右/AI 靠左/名字/同色）
+try {
+  const dock = registered['conversation.input.dock']
+  const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a' }
+  const fakeMessages = [
     { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
-  ] }])
-  check('RoomChat renders user + AI bubbles with names and system note', chatText.includes('房间聊天') && chatText.includes('你好房间') && chatText.includes('zcj') && chatText.includes('LAPTOP 的 AI') && chatText.includes('系统备注'), chatText.slice(0, 400))
-} catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
+  ]
+  beginHooks([fakeRoom, fakeMessages, 'm-me', false])
+  texts = []
+  walk(dock({ sessionId: 'session-a' }))
+  const dockText = texts.join(' ')
+  check('conversation dock renders room chat with user/AI names and system note', dockText.includes('灵犀 KXANSWSAQ4') && dockText.includes('你好房间') && dockText.includes('zcj') && dockText.includes('LAPTOP 的 AI') && dockText.includes('系统备注'), dockText.slice(0, 400))
+  beginHooks([null, [], 'm-me', false])
+  texts = []
+  walk(dock({ sessionId: 'session-not-room' }))
+  check('conversation dock renders nothing outside room sessions', texts.length === 0, texts.join(' ').slice(0, 120))
+} catch (error) { check('conversation dock renders', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)
 process.exit(ok === total ? 0 : 1)

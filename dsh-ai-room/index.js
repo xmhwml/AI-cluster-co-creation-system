@@ -112,26 +112,19 @@ export async function apply(ctx, rawConfig) {
     hub.save()
     return room.workspaceId
   }
-  /** 把房间绑定到一个（新或已有）会话；已有会话会把工作目录切到共享文件夹。 */
+  /** 把房间主对话设为房间工作区里的某个对话（不会把外部对话移入/挂进共享工作区）。 */
   const bindSession = async (room, sessionId) => {
     if (room.kicked) throw new Error('已被房主移出房间')
     if (room.ownerId && room.ownerId !== hub.memberId && !room.approved) throw new Error('等待房主同意加入后才能载入对话')
     await ensureWorkspace(room)
+    const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+    if (!workspace || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) {
+      throw new Error('该对话不在房间工作区内；请用「载入已有对话…」把它的内容载入房间工作区的某个对话')
+    }
     bridge.disposeRoom(room.id)
     room.sessionId = sessionId
     hub.save()
     await bridge.bindRoom(room)
-    if (sessionId) {
-      const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
-      if (workspace) { try { await workspace.attachSession(sessionId) } catch { /* cwd 不匹配就留在原工作区也可用 */ } }
-      const workingDirectory = ctx.get('workingDirectory')
-      if (workingDirectory) {
-        try {
-          const resolved = await ctx.sessionController.resolveAgent(sessionId)
-          if (resolved?.agent) await workingDirectory.set(resolved.agent, room.folder)
-        } catch (error) { hub.log.warn('ai-room cwd switch failed', error?.message || error) }
-      }
-    }
     bridge.sendState(room)
     return room
   }
@@ -160,6 +153,8 @@ export async function apply(ctx, rawConfig) {
   }
   /** 把房间工作区里的某个对话设为接收房间消息的主对话。 */
   const setPrimarySession = async (room, sessionId) => {
+    const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+    if (!workspace || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) throw new Error('目标对话不在房间工作区内')
     try { await ctx.sessionController.state({ sessionId }, AbortSignal.timeout(10000)) } catch { throw new Error('会话不存在') }
     room.sessionId = sessionId
     hub.save()

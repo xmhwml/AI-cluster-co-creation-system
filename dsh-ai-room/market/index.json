@@ -12,8 +12,8 @@
     {
       "name": "dsh-ai-room",
       "title": {
-        "en": "Lingxi",
-        "zh": "灵犀"
+        "en": "Lingxi (dsh-ai-room)",
+        "zh": "灵犀（dsh-ai-room）"
       },
       "description": {
         "en": "Join several DeepSeek Harness computers into one room: chats and AI replies stay in sync, shared files sync both ways, and each machine uses its own account.",
@@ -21,6 +21,9 @@
       },
       "icon": "icon.svg",
       "author": "xmhwml",
+      "metadata": {
+        "keywords": ["dsh-ai-room", "灵犀", "Lingxi", "ai-room", "多机协作", "共享对话", "协作", "房间"]
+      },
       "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
       "repository": {
         "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
