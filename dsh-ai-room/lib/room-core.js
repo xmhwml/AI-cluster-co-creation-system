@@ -5,7 +5,7 @@ import nodeFs from 'node:fs'
 import nodeOs from 'node:os'
 import nodePath from 'node:path'
 import { deriveRoomKey } from './crypto.js'
-import { localMemberId, readJson, safeRel, sha1, strongRoomId, uid, writeJson } from './util.js'
+import { dedupeRepeatedText, localMemberId, readJson, safeRel, sha1, strongRoomId, uid, writeJson } from './util.js'
 
 const RING_LIMIT = 500
 const REGISTRY_FILE = 'rooms.json'
@@ -282,7 +282,7 @@ export class RoomHub {
       seq: m.seq || 0,
       ts: m.ts || 0,
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
-      text: String(m.text).slice(0, 4000),
+      text: dedupeRepeatedText(m.text).slice(0, 4000),
     }))
   }
 

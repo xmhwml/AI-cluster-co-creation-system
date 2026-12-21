@@ -4,7 +4,7 @@
 
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
-import { assistantTextOf, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -289,7 +289,7 @@ export class SessionBridge {
     return out.slice(-max).map(m => ({
       id: String(m.id), ts: m.ts || Date.now(), seq: m.seq || 0, kind: 'chat',
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
-      text: String(m.text).slice(0, 600),
+      text: dedupeRepeatedText(m.text).slice(0, 600),
     }))
   }
 
