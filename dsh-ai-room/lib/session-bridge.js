@@ -61,15 +61,25 @@ export class SessionBridge {
         sessionId = null // session vanished; create a new one
       }
     }
-    // 房间主对话必须在房间工作区内；如果它指向了别的（被早期「载入」绑进来的）对话，
-    // 不把它当成房间主对话，改为房间工作区里的现有对话或新建一个。
-    if (sessionId) {
-      const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
-      if (ws && !ws.sessionIds.includes(sessionId)) sessionId = null
+    const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
+    let visible = null
+    if (ws) {
+      try { visible = new Map(((await this.ctx.sessionController.list({}))?.items || []).map(i => [i.sessionId, i])) } catch { visible = null }
+    }
+    // 房间主对话必须在房间工作区内，且优先是左侧可见（未归档）的对话；
+    // 如果它指向了别的（被早期「载入」绑进来的）对话，不把它当主对话，改用房间工作区里的可见对话或新建。
+    if (sessionId && ws) {
+      if (!ws.sessionIds.includes(sessionId)) sessionId = null
+      else if (visible && !visible.has(sessionId)) {
+        const pick = ws.sessionIds.find(id => visible.has(id))
+        sessionId = pick || null
+      }
     }
     if (!sessionId) {
-      const ws = room.workspaceId ? this.ctx.workspaceRegistry?.get?.(room.workspaceId) : undefined
-      const existing = ws && Array.isArray(ws.sessionIds) && ws.sessionIds.length ? ws.sessionIds[0] : null
+      let existing = null
+      if (ws && Array.isArray(ws.sessionIds) && ws.sessionIds.length) {
+        existing = (visible && ws.sessionIds.find(id => visible.has(id))) || ws.sessionIds[0]
+      }
       if (existing) {
         sessionId = existing
       } else {
@@ -79,11 +89,14 @@ export class SessionBridge {
           : await this.ctx.sessionController.create({ cwd: room.folder })
         sessionId = created.sessionId
       }
+    }
+    const currentTitle = (visible && visible.get(sessionId)?.title) || ''
+    if (room.sessionId !== sessionId || (visible && !currentTitle)) {
       room.sessionId = sessionId
-      try { await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` }) } catch { /* title is cosmetic */ }
+      if (!currentTitle) {
+        try { await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` }) } catch { /* title is cosmetic */ }
+      }
       this.hub.save()
-    } else {
-      room.sessionId = sessionId
     }
     await this.syncRoomSessions(room)
     this.autoLoadHistory(room) // 默认行为：自动把房间此前对话补进主对话上下文
