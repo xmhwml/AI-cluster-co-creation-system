@@ -164,7 +164,7 @@ export function createRuntime(options = {}) {
   relay.start()
 
   const filesync = new FileSync(ctx, hub, config)
-  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: hub.machine, kind: 'system', side: 'local' }, ...msg }, sendRemote)
+  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: runtime.displayName, kind: 'system', side: 'local' }, ...msg }, sendRemote)
   for (const room of hub.listRooms()) { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) }
   hub.onRoomOpened(room => { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) })
 
@@ -172,7 +172,7 @@ export function createRuntime(options = {}) {
     hub, config,
     machine: hub.machine,
     memberId: hub.memberId,
-    displayName: options.memberName || hub.machine,
+    displayName: options.memberName || hub.memberName || hub.machine,
     getRoom: id => hub.getRoom(String(id || '')) || hub.listRooms()[0],
     createRoom({ roomId, password = '', name = '' } = {}) {
       const pwErr = passwordStrengthError(password)
@@ -196,6 +196,13 @@ export function createRuntime(options = {}) {
       const room = hub.getRoom(String(roomId || ''))
       if (room) relay.leaveRoom(room)
       return hub.leaveRoom(String(roomId || ''))
+    },
+    /** 设置本机昵称：成员列表与消息里显示的名字，立即向所有房间广播。 */
+    setName(name) {
+      const clean = hub.setName(name)
+      runtime.displayName = clean
+      for (const room of hub.listRooms()) { try { sendState(room) } catch { /* closing */ } }
+      return clean
     },
     /** 房主：同意某个加入申请。 */
     approve(roomId, memberId) {

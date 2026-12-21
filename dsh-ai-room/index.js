@@ -90,7 +90,7 @@ export async function apply(ctx, rawConfig) {
   const bridge = new SessionBridge(ctx, hub, config, sendRemote)
   // The server was built before the bridge existed; hand it over now (msg 路由需要).
   server.bridge = bridge
-  filesync.announce = (room, msg) => bridge.sendOutbound(room, { from: { id: 'system', name: hub.machine, kind: 'system', side: 'local' }, ...msg })
+  filesync.announce = (room, msg) => bridge.sendOutbound(room, { from: { id: 'system', name: hub.memberName || hub.machine, kind: 'system', side: 'local' }, ...msg })
   bridge.onFiles = (room, msg) => { filesync.onRemoteFiles(room, msg).catch(error => hub.log.warn('ai-room filesync failed', error?.message || error)) }
 
   // UI 动作（/ai-room-ui/* 与 room_manage 工具共用）。
@@ -200,7 +200,7 @@ export async function apply(ctx, rawConfig) {
       }
     } catch (error) { hub.log.warn('ai-room orphan cleanup failed', error?.message || error) }
   }
-  const ownerFrom = () => ({ id: hub.memberId, name: hub.machine, kind: 'owner', side: 'local' })
+  const ownerFrom = () => ({ id: hub.memberId, name: hub.memberName || hub.machine, kind: 'owner', side: 'local' })
   server.actions = {
     createRoom: ({ roomId, password, name }) => {
       const pwError = passwordStrengthError(password || '')
@@ -273,6 +273,11 @@ export async function apply(ctx, rawConfig) {
       const left = hub.leaveRoom(roomId)
       await cleanupOrphanWorkspaces()
       return left
+    },
+    setName: name => {
+      const clean = hub.setName(name)
+      bridge.broadcastStateAll()
+      return clean
     },
     setToggle: (room, key, value) => {
       const toggles = room.setToggle(key, value, config, hub.memberId)

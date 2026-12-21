@@ -54,6 +54,7 @@ export class RouteServer {
         ok: true,
         machine: this.hub.machine,
         memberId: this.hub.memberId,
+        myName: this.hub.memberName || this.hub.machine,
         quota: this.quota?.snapshot() ?? null,
         rooms: this.hub.listRooms().map(room => this.hub.roomView(room)),
       })
@@ -94,6 +95,10 @@ export class RouteServer {
       }
       if (req.method === 'POST' && route === '/ai-room-ui/leave') {
         return respondJson(res, 200, { ok: await this.actions.leaveRoom(String(body.roomId || '')) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/name') {
+        const name = await this.actions.setName(String(body.name || ''))
+        return respondJson(res, 200, { ok: true, name })
       }
       if (req.method === 'POST' && route === '/ai-room-ui/toggle') {
         const room = this.hub.getRoom(String(body.roomId || ''))

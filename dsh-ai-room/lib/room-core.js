@@ -111,6 +111,8 @@ export class RoomHub {
     const saved = readJson(identityFile)
     if (saved && typeof saved.memberId === 'string' && saved.memberId.length > 2) this.memberId = saved.memberId
     else writeJson(identityFile, { memberId: this.memberId })
+    // V5.1：本机昵称（成员列表与消息里显示的名字），缺省用机器名。
+    this.memberName = saved && typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim().slice(0, 24) : this.machine
     const data = readJson(nodePath.join(this.root, REGISTRY_FILE))
     if (data && typeof data === 'object') {
       for (const meta of Object.values(data)) {
@@ -118,7 +120,7 @@ export class RoomHub {
         this.rooms.set(meta.id, new Room(meta.id, meta.key, meta.folder, meta))
       }
     }
-    const me = { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local' }
+    const me = { id: this.memberId, name: this.memberName, machine: this.machine, kind: 'owner', side: 'local' }
     for (const room of this.rooms.values()) {
       room.members.set(me.id, { ...me, lastSeen: Date.now() })
       if (!room.approvedMembers.has(this.memberId) && room.ownerId === this.memberId) room.approvedMembers.add(this.memberId)
@@ -130,6 +132,19 @@ export class RoomHub {
     const out = {}
     for (const room of this.rooms.values()) out[room.id] = room.toMeta()
     writeJson(nodePath.join(this.root, REGISTRY_FILE), out)
+  }
+
+  /** 设置本机昵称：持久化到 member.json，并更新所有房间里的本机成员名字。 */
+  setName(name) {
+    const clean = String(name || '').trim().slice(0, 24)
+    if (!clean) throw new Error('昵称不能为空')
+    this.memberName = clean
+    writeJson(nodePath.join(this.root, 'member.json'), { memberId: this.memberId, name: clean })
+    for (const room of this.rooms.values()) {
+      const me = room.members.get(this.memberId)
+      if (me) me.name = clean
+    }
+    return clean
   }
 
   onRoomOpened(fn) { this.roomOpened.push(fn) }
@@ -169,7 +184,7 @@ export class RoomHub {
     const v2 = !forceV1Key
     const key = v2 ? deriveRoomKey(id, password).toString('hex') : 'ark-' + uid()
     const room = new Room(id, key, folder, { name, createdAt: Date.now(), password, v2, ownerId: this.memberId, approvedMembers: [this.memberId], approved: true })
-    room.members.set(this.memberId, { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
+    room.members.set(this.memberId, { id: this.memberId, name: this.memberName, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
     openLogFiles(room)
     this.rooms.set(id, room)
     this.save()
@@ -192,7 +207,7 @@ export class RoomHub {
     const v2 = Boolean(password) || key.length === 64
     const room = new Room(id, key, folder, { name, createdAt: Date.now(), password: password || '', v2, ownerId: null, approvedMembers: [], approved: false })
     if (origin) room.peers.push({ origin, roomId: id, key })
-    room.members.set(this.memberId, { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
+    room.members.set(this.memberId, { id: this.memberId, name: this.memberName, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
     openLogFiles(room)
     this.rooms.set(id, room)
     this.save()
@@ -214,6 +229,7 @@ export class RoomHub {
     return {
       roomId: room.id,
       name: room.name,
+      myName: this.memberName,
       hasPassword: room.password !== '',
       password: room.password || '',
       sharedFolder: room.folder,

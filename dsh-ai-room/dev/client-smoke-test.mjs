@@ -88,6 +88,7 @@ check('apply registers main + sidebar slots', typeof registered.main === 'functi
 try {
   const text = renderPanel([])
   check('Panel renders without rooms', text.includes('灵犀') && text.includes('创建房间') && text.includes('加入房间'), text.slice(0, 200))
+  check('Panel renders nickname section', text.includes('我的昵称') && text.includes('保存'), text.slice(0, 300))
 } catch (error) { check('Panel renders without rooms', false, error.stack || String(error)) }
 
 // 3) 有房间时渲染（房主 + 待审批 + 等待同意 + 被移出）

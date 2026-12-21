@@ -83,8 +83,10 @@ try {
     console.log(runtime.invite(room.id))
   } else if (cmd === 'leave') {
     console.log(runtime.leaveRoom(args[0]) ? '已退出房间。' : '没有找到该房间。')
+  } else if (cmd === 'name') {
+    console.log(`昵称已设置为「${runtime.setName(args.join(' '))}」。`)
   } else {
-    console.log('用法: cli.mjs <status|create|join|send|messages|files|read|toggle|approve|reject|kick|invite|leave> ...（详见文件头注释）')
+    console.log('用法: cli.mjs <status|create|join|send|messages|files|read|toggle|approve|reject|kick|invite|leave|name> ...（详见文件头注释）')
   }
 } catch (error) {
   console.error('失败：' + (error?.message || error))

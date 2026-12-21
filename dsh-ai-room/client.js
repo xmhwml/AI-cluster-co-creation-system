@@ -236,6 +236,8 @@ window.__ModuleLoader__.load({
       const [newPassword, setNewPassword] = React.useState('')
       const [joinId, setJoinId] = React.useState('')
       const [joinPassword, setJoinPassword] = React.useState('')
+      const [nick, setNick] = React.useState('')
+      const [nickDirty, setNickDirty] = React.useState(false)
       const genRoomId = () => {
         const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ'
         const digits = '23456789'
@@ -286,6 +288,8 @@ window.__ModuleLoader__.load({
       }
       const rooms = state?.rooms || []
       const ownedCount = rooms.filter(r => r.isOwner).length
+      const savedName = state?.myName || state?.machine || ''
+      const nickValue = nickDirty ? nick : savedName
 
       return h('div', { style: pageStyle },
         h('div', { style: heroStyle },
@@ -297,6 +301,21 @@ window.__ModuleLoader__.load({
           ownedCount ? h('span', { style: chipStyle, title: '我创建的（房主）' }, '房主 ' + ownedCount) : null),
         error ? h('div', { style: errorStyle }, error) : null,
         notice ? h('div', { style: { ...errorStyle, background: 'rgba(52,199,123,.12)', color: '#2f7d4f', borderColor: 'rgba(52,199,123,.35)' } }, notice) : null,
+
+        h('div', { style: sectionStyle },
+          h('div', { style: sectionTitleStyle }, '我的昵称'),
+          h('div', { style: rowStyle },
+            h('input', { style: inputBase, placeholder: '给自己起个名字（对方看到的就是它）', value: nickValue, onChange: e => { setNick(e.target.value); setNickDirty(true) } }),
+            h('button', {
+              style: ghostButton, disabled: busy || !(nickValue || '').trim() || nickValue === savedName,
+              onClick: () => runQuiet(async () => {
+                const v = await api('/name', { name: (nickValue || '').trim() })
+                setNickDirty(false)
+                setNotice('昵称已保存：' + (v.name || nickValue) + '。房间成员现在看到的就是这个名字。')
+                setTimeout(() => setNotice(''), 8000)
+              }).catch(() => {}),
+            }, '保存')),
+          h('div', { style: hintStyle }, '昵称显示在成员列表和发出的消息里；不填则用机器名。保存后立即对房间内所有成员生效。')),
 
         h('div', { style: sectionStyle },
           h('div', { style: sectionTitleStyle }, '创建房间'),

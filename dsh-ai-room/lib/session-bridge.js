@@ -127,7 +127,7 @@ export class SessionBridge {
           if (text.startsWith('【房间')) continue
           // 本机用户自己说话：恢复正常广播。
           binding.suppressUntil = 0
-          const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.machine, kind: 'user', side: 'local', conv }, kind: 'chat', text })
+ const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv }, kind: 'chat', text })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (event.type === 'assistant/message') {
           const text = textOf(event.data)
@@ -139,7 +139,7 @@ export class SessionBridge {
           if (now < (binding.suppressUntil || 0)) continue // 静默窗内：对方 AI 输出引发的本机反应不上墙
           binding.lastAssistantText = text
           binding.lastAssistantAt = now
-          const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.machine, kind: 'ai', side: 'local', conv }, kind: 'chat', text })
+          const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv }, kind: 'chat', text })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (looksLikeQuotaError(JSON.stringify(event.data).slice(0, 4000))) {
           this.setQuota(room, false)
@@ -177,7 +177,7 @@ export class SessionBridge {
           this.sendState(room)
           this.systemNote(room, '房主已同意加入。')
           // 向房主拉取房间此前的对话记录（入本地日志，供「载入房间对话」使用）。
-          this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
+          this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
           room._historyRetry = { at: Date.now(), tries: 0 }
           this.autoLoadHistory(room) // 默认：自动把房间此前对话补进主对话
         }
@@ -220,7 +220,7 @@ export class SessionBridge {
   /** 向房间发送加入申请（未获批准前由定时器重复发送）。 */
   sendJoinRequest(room) {
     if (room.ownerId === this.hub.memberId || room.approved || room.kicked) return
-    const msg = { id: uid('jr-'), ts: Date.now(), kind: 'join-request', from: { id: this.hub.memberId, name: this.hub.machine, machine: this.hub.machine, kind: 'owner', side: 'local' } }
+    const msg = { id: uid('jr-'), ts: Date.now(), kind: 'join-request', from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, machine: this.hub.machine, kind: 'owner', side: 'local' } }
     try { this.sendRemoteFn(room, msg) } catch { /* 无链路时忽略 */ }
   }
 
@@ -231,7 +231,7 @@ export class SessionBridge {
     if (r.tries >= 10 || Date.now() - r.at < 5000) return
     r.tries += 1
     r.at = Date.now()
-    this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
+    this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
   }
 
   /** 广播一条控制/即时消息（不进日志、不写 transcript）。 */
@@ -324,7 +324,7 @@ export class SessionBridge {
       if (room.ownerId === this.hub.memberId && senderId && senderId !== room.ownerId) {
         if (room.approvedMembers.has(senderId)) {
           // 已批准成员重复申请（例如本机状态丢失）：重发一次批准，帮助其恢复。
-          this.sendControl(room, { id: uid('appr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.machine, kind: 'owner', side: 'local' }, kind: 'join-approved', memberId: senderId })
+          this.sendControl(room, { id: uid('appr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'join-approved', memberId: senderId })
         } else {
           const prev = room.pendingMembers.get(senderId)
           const name = msg.from?.name || senderId
@@ -347,7 +347,7 @@ export class SessionBridge {
     if (msg.kind === 'history-request') {
       // 房主收到成员的补历史请求：回发最近 150 条房间对话（控制消息，不进日志/不触发 AI）。
       if (room.ownerId === this.hub.memberId && senderId && senderId !== this.hub.memberId) {
-        this.sendControl(room, { id: uid('hist-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history', messages: this.readRoomChats(room, 150) })
+        this.sendControl(room, { id: uid('hist-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history', messages: this.readRoomChats(room, 150) })
       }
       return
     }
@@ -421,9 +421,9 @@ export class SessionBridge {
   sendState(room) {
     const toggles = room.toggles(this.config)
     this.sendOutbound(room, {
-      from: { id: this.hub.memberId, name: this.hub.machine, kind: 'ai', side: 'local' },
+      from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local' },
       kind: 'state',
-      state: { ai: this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
+      state: { ai: this.hub.memberName || this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
     })
   }
 
@@ -435,7 +435,7 @@ export class SessionBridge {
   setQuota(room, ok) {
     if (room.localQuotaOk === ok) return
     room.localQuotaOk = ok
-    this.sendOutbound(room, { from: { id: 'system', name: this.hub.machine, kind: 'system', side: 'local' }, kind: 'quota', ok })
+    this.sendOutbound(room, { from: { id: 'system', name: this.hub.memberName || this.hub.machine, kind: 'system', side: 'local' }, kind: 'quota', ok })
   }
 
   /** 退出房间时释放该房间的全部绑定（中止 follow，允许同号重建）。 */

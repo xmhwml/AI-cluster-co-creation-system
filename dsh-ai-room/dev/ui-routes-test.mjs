@@ -17,6 +17,7 @@ const actions = {
   approveMember: (r, mid) => { calls.push(['approveMember', mid]); return r },
   rejectMember: (r, mid) => { calls.push(['rejectMember', mid]); return r },
   kickMember: (r, mid) => { calls.push(['kickMember', mid]); return r },
+  setName: (name) => { calls.push(['setName', name]); return '测试昵称' },
 }
 const hub = {
   machine: 'TESTBOX', memberId: 'm-me',
@@ -68,7 +69,7 @@ const lastCall = () => calls[calls.length - 1] || []
 
 let r
 r = await call('GET', '/ai-room-ui/state')
-check('GET state lists rooms + memberId', r.status === 200 && r.json.ok && r.json.rooms.length === 1 && r.json.rooms[0].roomId === 'KXANSWSAQ4' && r.json.memberId === 'm-me', JSON.stringify(r.json))
+check('GET state lists rooms + memberId + myName', r.status === 200 && r.json.ok && r.json.rooms.length === 1 && r.json.rooms[0].roomId === 'KXANSWSAQ4' && r.json.memberId === 'm-me' && r.json.myName === 'TESTBOX', JSON.stringify(r.json))
 
 r = await call('GET', '/ai-room-ui/sessions')
 check('GET sessions only lists live non-blank workspace sessions', r.status === 200 && r.json.sessions.length === 1 && r.json.sessions[0].title === 'T1', JSON.stringify(r.json))
@@ -81,6 +82,9 @@ check('POST join calls joinRoom', r.status === 200 && r.json.ok && lastCall()[0]
 
 r = await call('POST', '/ai-room-ui/leave', { roomId: 'KXANSWSAQ4' })
 check('POST leave calls leaveRoom', r.status === 200 && r.json.ok === true && lastCall()[0] === 'leaveRoom', JSON.stringify(lastCall()))
+
+r = await call('POST', '/ai-room-ui/name', { name: '  测试昵称  ' })
+check('POST name calls setName trimmed', r.status === 200 && r.json.ok && r.json.name === '测试昵称' && lastCall()[0] === 'setName' && lastCall()[1] === '  测试昵称  ', JSON.stringify(lastCall()))
 
 r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'fallback', value: true })
 check('POST toggle switches key', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'fallback' && lastCall()[2] === true, JSON.stringify(lastCall()))

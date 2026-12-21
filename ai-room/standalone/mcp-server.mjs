@@ -19,6 +19,7 @@ const toolDefs = [
   { name: 'room_create', description: '创建灵犀房间（随机房号，可设强密码），与房间内其他电脑/其他 AI 共用对话与文件', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '可留空自动生成' }, password: { type: 'string' }, name: { type: 'string' } } } },
   { name: 'room_join', description: '用房号+可选密码申请加入一个灵犀房间（跨网络，经加密中继；需房主同意）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, password: { type: 'string' }, name: { type: 'string', description: '本端显示名，默认机器名' } }, required: ['room_id'] } },
   { name: 'room_status', description: '列出已加入的房间、成员、待审批申请（isOwner=true 时 pending 里是等待你审批的加入申请）、各端 AI 与 token 余量、开关状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'room_set_name', description: '设置本端昵称（成员列表与发出的消息里显示的名字），立即对房间所有成员生效', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '1-24 个字符' } }, required: ['name'] } },
   { name: 'room_send', description: '向房间发一条消息（所有成员可见；词元工坊一侧的 AI 会像收到普通请求一样处理）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' } }, required: ['text'] } },
   { name: 'room_messages', description: '读取房间里我上次之后的新消息（对话/文件事件/系统提示），轮询建议间隔 5-15 秒', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, since_seq: { type: 'number', description: '上次读到的 seq；省略则从当前最新开始' } } } },
   { name: 'room_files_list', description: '列出房间共享文件夹（本机副本）的内容', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
@@ -51,6 +52,10 @@ async function callTool(name, args = {}) {
       const rooms = runtime.status()
       if (rooms.length === 0) return textResult('尚未加入任何房间。用 room_create 或 room_join。')
       return textResult(JSON.stringify(rooms, null, 2))
+    }
+    case 'room_set_name': {
+      const clean = runtime.setName(String(args.name || ''))
+      return textResult(`昵称已设置为「${clean}」。房间成员列表与你发出的消息现在都显示这个名字。`)
     }
     case 'room_send': {
       const room = runtime.getRoom(args.room_id)
