@@ -7,8 +7,8 @@
 
 `dsh-ai-room/` 子目录是本仓库的 DeepSeek Harness（词元工坊）插件「灵犀」：多台电脑加入同一个房间，共享对话上下文、成果与文件。
 
-**从插件市场安装**：词元工坊 → 插件 → 开启 Custom plugin indexes → Discover → Add index source → 填
-`https://xmhwml.github.io/AI-cluster-co-creation-system/dsh-ai-room/market/index.json`
+**从插件市场「发现」安装**：词元工坊 → 插件 → 实验性插件里打开「**自定义插件索引**」→ 切到「**发现**」→「添加索引源」→ 填
+`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json`（推荐，国内通常可访问；GitHub Pages 可能被墙）→ 保存后搜 `dsh-ai-room` 或「灵犀」→ 安装。详见 [INSTALL.md](INSTALL.md)。
 
 **文档**：`dsh-ai-room/README.md`（安装/用法/安全/FAQ）、`dsh-ai-room/docs/MANUAL.md`（详细手册）
 

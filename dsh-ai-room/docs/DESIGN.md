@@ -1,4 +1,4 @@
-# 灵犀架构设计（当前实现，V5 / 1.2.x）
+# 灵犀架构设计（当前实现，V6 / 1.2.6）
 
 > 本文描述插件「现在是什么样」。使用说明见 [MANUAL.md](MANUAL.md)；安装见根目录 README。
 
@@ -12,17 +12,17 @@
 |---|---|
 | `index.js` | 组装：读配置、建 hub/bridge/filesync/relay/dialer/server、注册工具与 UI 动作、定时器（配额采样、状态广播、工作区扫描、加入申请/历史重试）、一次性迁移（v3 清理实验房间、v4 强房号、孤儿工作区清理） |
 | `room-core.js` | `RoomHub`（全部房间登记、每房间 `Room` 元数据/成员/待审批/已批准/历史游标）；消息唯一入口 `ingest`（去重 + seq + room-log.jsonl + transcript.md）；`roomView`（供 UI/工具） |
-| `session-bridge.js` | 房间 ↔ 会话：`follow` 房间工作区每个会话 → 广播 user/assistant 消息；入站 chat → 注入主对话 `prompt`（带指纹防回环）；**防 AI 接龙**（对方 AI 输出→静默窗）；自动把房间历史补进新对话；审批/踢人/历史等控制消息处理 |
+| `session-bridge.js` | 房间 ↔ 会话：`follow` 房间工作区每个会话 → 广播 user/assistant 消息；入站 chat → 注入主对话 `prompt`（带指纹防回环）；**防 AI 接龙**（对方 AI 输出→静默窗）；`handover`（生成/读取交接单）、`readSessionChat`（当前对话自己的记录）；**不再自动把房间历史注入新对话**；审批/踢人/历史控制消息处理（历史只同步到本地 room-log，不注入 AI） |
 | `crypto.js` | 密钥派生 `deriveRoomKey(id, password)` = **scrypt(N=16384)**；`passwordStrengthError` 强密码校验；`seal`/`open` AES-256-GCM 端到端；强密码生成 |
 | `util.js` | 小工具：`uid`、`strongRoomId`（10 位强房号）/`roomIdStrengthError`、`localMemberId`、`textOf`、配额错误识别等 |
 | `relay.js` | 公网中继：一条 MQTT 连接、每房间订阅 `airoom/<topic>/b`（广播）与自己 `/<memberId>`（定向）；定向 `peer-req`/`peer-resp`（对等文件）；控制消息与聊天统一加密信封 |
 | `mqtt.js` | 零依赖 MQTT 3.1.1（TCP）：**QoS 1** 发布（packetId、PUBACK、5 秒重传 dup、最多 3 次、断线挂起重连重发）、outbox、自动重连退避、心跳 |
-| `transport-server.js` | 复用 DSH webServer：`/ai-room/*`（`auth:'anonymous'`，房间密钥校验，SSE 下行 + POST 上传 + 文件拉取 + hello）与 `/ai-room-ui/*`（`auth:'required'`，GUI 登录态；state/sessions/create/join/leave/toggle/invite/bind/new-session/load-history/set-primary/approve/reject/kick） |
+| `transport-server.js` | 复用 DSH webServer：`/ai-room/*`（`auth:'anonymous'`，房间密钥校验，SSE 下行 + POST 上传 + 文件拉取 + hello）与 `/ai-room-ui/*`（`auth:'required'`，GUI 登录态；state/sessions/create/join/leave/toggle/invite/bind/new-session/set-primary/delete-session/import-session/messages/session-chat/handover/approve/reject/kick） |
 | `transport-client.js` | `Dialer`：邀请串直连（SSE 订阅对端 + POST 发送），与中继互补 |
 | `file-sync.js` | 房间共享文件夹 `fs.watch` 同步（防抖、分块拉取、冲突留 `.conflict-<ts>`） |
-| `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/load_history）与 `room_peer_files` |
+| `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/handover/read_handover）与 `room_peer_files` |
 | `peer-files.js` | 对等文件读取：仅限房间共享文件夹校验、结果落 `.from/`、审计消息 |
-| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标与 `main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码） |
+| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）与 `conversation.hero.frame`（房间会话里用彩色聊天顶替默认消息流：本对话 / 房间记录、生成/读取交接单） |
 | `standalone/` | 零 DSH 依赖的运行时装机：`room-runtime.mjs`（复用 room-core/relay/file-sync）、`mcp-server.mjs`（15 个 MCP 工具，让其他 AI 软件也能当组员/房主）、`cli.mjs` |
 
 ## 数据与存储
@@ -31,7 +31,7 @@
 - 本机身份：`<roomsRoot>/member.json`（持久 memberId → 重载后仍是房主）
 - 房间文件夹：`<roomsRoot>/room-<房号>/`（= 会话工作目录，= 共享文件夹）：`room-log.jsonl`（完整消息）、`transcript.md`（可读记录）、AI 产出的文件、`.from/`（对等读取结果）
 - DSH 侧：每房间一个 **工作区**「灵犀 <房号>」（左栏分组），可开多个对话；`room.sessionId` 是接收房间消息的主对话；`room.workspaceId` 是工作区
-- 一次性迁移标记：`.v3-migration`、`.v3-final-room`、`.v4-room-id`（都在 roomsRoot 内）
+- 一次性迁移标记：`.v3-migration`、`.v3-final-room`、`.v4-room-id`、`.v5-clean-blank-sessions`（都在 roomsRoot 内）
 
 ## 消息流
 
@@ -40,8 +40,9 @@
 3. **本机 AI 回复**（主对话或其他房间对话的 assistant 消息）→ 广播，`from.kind='ai'`
 4. **对方 AI 输出** → 注入本地「仅供了解上下文」，并在该会话开 10 分钟静默窗（**本机 AI 的反应不上墙**）→ 杜绝双机 AI 无限接龙烧 token；对方用户请求 / 本机用户说话 → 恢复正常广播
 5. **审批/踢人/历史**：`join-request`（申请方每 5 秒重发直到被批准）→ 房主登记 pending → 界面/工具 `approve` / `reject` / `kick` → 控制消息广播（QoS1）→ 各方更新 `approved`/`kicked`/`members`
-6. **加入后的历史**：批准 → 成员发 `history-request`（最多重试 10 次）→ 房主回发最近 150 条 chat → 成员入库；每个会话按 `historyBySession[sessionId]` 只补没看过的部分，自动注入主对话（不同步、不上墙）
+6. **加入后的历史**：批准 → 成员发 `history-request`（最多重试 10 次）→ 房主回发最近 150 条 chat → 成员写入本地 room-log（仅用于「房间记录」查看，**不注入 AI 上下文**）
 7. **文件**：`fs.watch` → 广播 file 元数据 → 对端缺/旧则拉取分块（base64，≤512KB/块）
+8. **交接单**：旧对话里 `handover(generate)` → 提示当前会话 AI 把进展写成 `交接单.md`（提示带指纹不广播）；新对话里 `handover(read)` → 提示新对话 AI 读取 `交接单.md`；文件随共享文件夹同步
 
 ## 安全模型
 

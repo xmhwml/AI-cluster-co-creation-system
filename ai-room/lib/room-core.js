@@ -248,6 +248,12 @@ export class RoomHub {
       kicked: room.kicked === true,
       pending: [...room.pendingMembers.values()],
       peers: room.peers.map(peer => peer.origin),
+      handover: (() => {
+        try {
+          const st = nodeFs.statSync(nodePath.join(room.folder, '交接单.md'))
+          return { exists: true, file: '交接单.md', size: st.size, updatedAt: st.mtimeMs }
+        } catch { return { exists: false, file: '交接单.md' } }
+      })(),
       members: [...room.members.values()].map(member => ({
         id: member.id, name: member.name, kind: member.kind, side: member.side,
         ...(room.memberState.get(member.id) || {}),

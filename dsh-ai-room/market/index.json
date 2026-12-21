@@ -8,6 +8,24 @@
     "en": "Plugin index for Lingxi (ai-room): a multi-computer shared room for DeepSeek Harness.",
     "zh": "灵犀（ai-room）插件索引：DeepSeek Harness 多机共享房间。"
   },
+  "metadata": {
+    "categories": {
+      "collaboration": {
+        "title": {
+          "en": "Collaboration",
+          "zh": "协作"
+        }
+      }
+    },
+    "labels": {
+      "multi-machine": {
+        "title": {
+          "en": "Multi-machine",
+          "zh": "多机"
+        }
+      }
+    }
+  },
   "plugins": [
     {
       "name": "dsh-ai-room",
@@ -19,18 +37,24 @@
         "en": "Join several DeepSeek Harness computers into one room: chats and AI replies stay in sync, shared files sync both ways, and each machine uses its own account.",
         "zh": "多台电脑共用一个对话：10 位强房号 + 强密码 + 房主审批，房间即工作区可开多个对话，消息与文件双向同步，支持跨网中继与任意 AI 的 MCP 接入。"
       },
-      "icon": "icon.svg",
+      "icon": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/icon.svg",
       "author": "xmhwml",
       "metadata": {
+        "category": "collaboration",
+        "labels": ["multi-machine"],
         "keywords": [
           "dsh-ai-room",
           "灵犀",
           "Lingxi",
           "ai-room",
+          "airoom",
           "多机协作",
           "共享对话",
           "协作",
-          "房间"
+          "房间",
+          "共享工作区",
+          "多电脑",
+          "聊天"
         ]
       },
       "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",

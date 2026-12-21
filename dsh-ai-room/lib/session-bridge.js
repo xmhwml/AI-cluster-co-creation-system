@@ -22,6 +22,26 @@ function isContextNoise(text) {
   return CONTEXT_MARKERS.some(marker => head.includes(marker))
 }
 
+/** 共享工作区里的交接单文件名（AI 总结旧对话 → 新对话自己读取）。 */
+export const HANDOVER_FILE = '交接单.md'
+/** 本地「让 AI 整理/读取交接单」的提示前缀（注入会话、不广播）。 */
+export const HANDOVER_MARK = '【灵犀交接】'
+
+/** 解析注入到会话里的对方房间消息，还原成聊天气泡。 */
+function parseInjectedRoomText(text) {
+  const re = /【房间 ([^】]+)】来自对方（([^）]+)）：\r?\n?/g
+  let last = null
+  for (const match of String(text).matchAll(re)) last = match
+  if (!last) return null
+  const whoRaw = last[2]
+  const isAi = / 的 AI$/.test(whoRaw)
+  return {
+    kind: isAi ? 'ai' : 'user',
+    name: whoRaw.replace(/ 的 AI$/, ''),
+    text: String(text).slice(last.index + last[0].length),
+  }
+}
+
 /** True when an assistant/attempt or turn/end event ended with a quota-type failure. */
 function quotaFailureOfEvent(event) {
   const data = event?.data || {}
@@ -91,7 +111,6 @@ export class SessionBridge {
     await this.syncRoomSessions(room)
     if (sessionId) {
       await this.ensureMainTitle(room, sessionId)
-      this.autoLoadHistory(room) // 默认行为：自动把房间此前对话补进主对话上下文
     }
     return sessionId
   }
@@ -110,7 +129,7 @@ export class SessionBridge {
           if (next !== room.sessionId) {
             room.sessionId = next
             this.hub.save()
-            if (next) { await this.ensureMainTitle(room, next); this.autoLoadHistory(room) }
+            if (next) await this.ensureMainTitle(room, next)
           }
         }
       }
@@ -235,7 +254,6 @@ export class SessionBridge {
           // 向房主拉取房间此前的对话记录（入本地日志，供「载入房间对话」使用）。
           this.sendControl(room, { id: uid('hr-'), ts: Date.now(), from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'owner', side: 'local' }, kind: 'history-request' })
           room._historyRetry = { at: Date.now(), tries: 0 }
-          this.autoLoadHistory(room) // 默认：自动把房间此前对话补进主对话
         }
       } else if (msg.memberId && !room.approvedMembers.has(msg.memberId)) {
         room.approvedMembers.add(msg.memberId)
@@ -267,7 +285,6 @@ export class SessionBridge {
       }
       if (added > 0) this.hub.save()
       room._historyRetry = null
-      if (added > 0) this.autoLoadHistory(room) // 默认：历史到达后自动载入主对话
       return true
     }
     return false
@@ -328,46 +345,99 @@ export class SessionBridge {
     }))
   }
 
-  /** 默认行为：把房间此前的对话记录（该会话还没「见过」的部分）自动注入它的上下文。 */
-  async loadRoomHistory(room, { max = 80 } = {}) {
-    if (room.ownerId && room.ownerId !== this.hub.memberId && !room.approved) throw new Error('等待房主同意后才能载入房间对话')
-    if (room.kicked) throw new Error('已被房主移出房间')
-    if (!room.sessionId) return { loaded: 0, lastSeq: 0 }
-    const sessionId = room.sessionId
-    const chats = this.readRoomChats(room, max)
-    const since = (room.historyBySession && room.historyBySession[sessionId]) || 0
-    const fresh = chats.filter(m => (m.seq || 0) > since)
-    if (fresh.length === 0) return { loaded: 0, lastSeq: since }
+  /**
+   * 让当前对话的 AI 生成交接单（把进展总结写入共享文件夹），或让新对话的 AI 自己读取它。
+   * 不会把旧记录整段注入新对话；新对话保持干净，按需由 AI 读取交接单。
+   */
+  async handover(room, action, sessionId) {
+    if (action !== 'generate' && action !== 'read') throw new Error('action 必须是 generate 或 read')
+    const target = sessionId || room.sessionId
+    if (!target) throw new Error('房间工作区里还没有对话：请先新建或打开一个对话')
+    const allowed = new Set(this.hub.roomSessionIds(room))
+    if (!allowed.has(target)) throw new Error('该对话不在房间工作区内')
+    const filePath = nodePath.join(room.folder, HANDOVER_FILE)
+    if (action === 'read' && !nodeFs.existsSync(filePath)) {
+      throw new Error(`共享文件夹里还没有 ${HANDOVER_FILE}：请先在旧对话里点「生成交接单」`)
+    }
+    const text = action === 'generate'
+      ? `${HANDOVER_MARK}请把当前对话的进展整理成一份交接单，写入共享文件夹里的 ${HANDOVER_FILE}（覆盖旧文件）。要求：中文 Markdown，简洁明了；包含「背景 / 已完成 / 当前状态与关键决定 / 待办 / 关键文件」几节；完成后只回复一句「已写入 ${HANDOVER_FILE}」，不要做其他事情。`
+      : `${HANDOVER_MARK}请读取共享文件夹里的 ${HANDOVER_FILE}，了解此前的进展并接着做；读完后用一两句话确认你已了解的内容和下一步计划。`
     let map = this.bindings.get(room.id)
     if (!map) { map = new Map(); this.bindings.set(room.id, map) }
-    if (!map.has(sessionId)) this.followSession(room, sessionId)
-    const binding = map.get(sessionId)
-    const lines = fresh.map(m => `[${new Date(m.ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })}] ${m.from?.name || '对方'}${m.from?.kind === 'ai' ? ' 的 AI' : ''}：${String(m.text).replace(/\r?\n/g, ' ').slice(0, 300)}`)
-    const text = `【房间 ${room.id} 对话记录】以下是本房间此前的对话（最近 ${fresh.length} 条，完整记录见房间聊天），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
-    if (binding) { binding.fingerprints.add(sha1(text)); binding.suppressReplies = (binding.suppressReplies || 0) + 1 }
+    if (!map.has(target)) this.followSession(room, target)
+    const binding = map.get(target)
+    if (binding) binding.fingerprints.add(sha1(text)) // 提示本身不广播到房间
     const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
     await this.ctx.sessionController.prompt({
-      requestId: 'air-hist-' + Date.now(),
-      sessionId,
+      requestId: 'air-handover-' + Date.now(),
+      sessionId: target,
       mode: 'queue',
       content: [{ type: 'text', text }],
       clientTimeZone: 'Asia/Shanghai',
     }, signal)
-    this.noteDelivered(room, sessionId, Math.max(...fresh.map(m => m.seq || 0)))
-    return { loaded: fresh.length, lastSeq: (room.historyBySession && room.historyBySession[sessionId]) || since }
+    return { sessionId: target, action, file: HANDOVER_FILE }
   }
 
-  /** 自动载入（默认）：失败不影响主流程，例如未获批准时静默跳过。 */
-  autoLoadHistory(room) {
+  /**
+   * 当前对话自己的记录（不是整个房间的日志）：把 DSH 会话事件转成聊天气泡。
+   * 返回 { messages, hasMore, oldestSeq }，可用 beforeSeq 向前翻页。
+   */
+  async readSessionChat(room, sessionId, { max = 120, beforeSeq } = {}) {
+    const target = sessionId || room.sessionId
+    if (!target) throw new Error('缺少 sessionId')
+    if (typeof this.ctx.sessionController.events !== 'function') throw new Error('宿主不支持读取对话记录')
+    const limit = Math.min(200, Math.max(1, Number(max) || 120))
+    let page
     try {
-      return this.loadRoomHistory(room).catch(error => {
-        this.log.warn('ai-room auto history failed', error?.message || error)
-        return { loaded: 0, lastSeq: 0 }
-      })
+      page = await this.ctx.sessionController.events({
+        address: { kind: 'session', sessionId: target },
+        maxMessages: limit + 1,
+        ...(Number(beforeSeq) > 0 ? { beforeSeq: Number(beforeSeq) } : {}),
+      }, AbortSignal.timeout(20000))
     } catch (error) {
-      this.log.warn('ai-room auto history failed', error?.message || error)
-      return Promise.resolve({ loaded: 0, lastSeq: 0 })
+      throw new Error('读取对话记录失败：' + (error?.message || error))
     }
+    const localName = this.hub.memberName || this.hub.machine
+    const members = room.members && typeof room.members.values === 'function' ? [...room.members.values()] : []
+    const peerIdOf = name => {
+      const peer = members.find(m => m.name === name)
+      return peer ? peer.id : 'peer:' + name
+    }
+    const messages = []
+    for (const rec of (page && page.records) || []) {
+      const ev = rec && rec.event ? rec.event : rec
+      if (!ev || typeof ev.type !== 'string') continue
+      const seq = Number(ev.seq) || 0
+      const ts = Number(ev.time) || 0
+      if (ev.type === 'user/message') {
+        const text = textOf(ev.data)
+        if (!text || isContextNoise(text)) continue
+        if (text.startsWith(HANDOVER_MARK)) {
+          messages.push({
+            seq, ts, kind: 'note',
+            from: { id: 'system', name: '灵犀', kind: 'system' },
+            text: /读取共享文件夹里的/.test(text) ? `让 AI 读取了 ${HANDOVER_FILE}` : `让 AI 把当前对话整理成了 ${HANDOVER_FILE}`,
+          })
+          continue
+        }
+        const peer = parseInjectedRoomText(text)
+        if (peer) {
+          messages.push({ seq, ts, kind: 'chat', from: { id: peerIdOf(peer.name), name: peer.name, kind: peer.kind, side: 'remote' }, text: peer.text })
+          continue
+        }
+        if (text.startsWith('【房间')) continue // 旧版的自动历史注入不再显示
+        messages.push({ seq, ts, kind: 'chat', from: { id: this.hub.memberId, name: localName, kind: 'user', side: 'local' }, text })
+      } else if (ev.type === 'assistant/message') {
+        const text = assistantTextOf(ev.data)
+        if (!text) continue
+        const prev = messages[messages.length - 1]
+        if (prev && prev.from.kind === 'ai' && prev.text === text) continue
+        messages.push({ seq, ts, kind: 'chat', from: { id: this.hub.memberId, name: localName, kind: 'ai', side: 'local' }, text })
+      }
+    }
+    const hasMore = Boolean(page && page.hasMore) || messages.length > limit
+    const out = messages.slice(-limit)
+    return { messages: out, hasMore, oldestSeq: out.length ? out[0].seq : 0 }
   }
 
   /** Inbound message from the link: dedupe, gate by approval, log, act. */

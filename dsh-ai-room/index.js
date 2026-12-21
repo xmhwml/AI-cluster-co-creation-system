@@ -124,12 +124,13 @@ export async function apply(ctx, rawConfig) {
     bridge.sendState(room)
     return room
   }
-  /** 房主或组员：把房间此前的对话记录载入本机主对话（AI 获得上下文）。 */
-  const loadRoomHistory = async room => {
-    const result = await bridge.loadRoomHistory(room)
+  /** 让对话的 AI 生成交接单（总结进展写入共享文件夹），或让新对话的 AI 自己读取交接单。 */
+  const handover = async (room, action, sessionId) => {
+    const result = await bridge.handover(room, action, sessionId)
     bridge.sendState(room)
     return { room, ...result }
   }
+  const readSessionChat = (room, sessionId, options) => bridge.readSessionChat(room, sessionId, options)
   /** 在房间工作区里新建一个对话，并设为接收房间消息的主对话。 */
   const createRoomSession = async room => {
     await ensureWorkspace(room)
@@ -143,7 +144,6 @@ export async function apply(ctx, rawConfig) {
     room.sessionId = sessionId
     hub.save()
     await bridge.syncRoomSessions(room)
-    bridge.autoLoadHistory(room)
     bridge.sendState(room)
     return { room, sessionId }
   }
@@ -155,7 +155,6 @@ export async function apply(ctx, rawConfig) {
     room.sessionId = sessionId
     hub.save()
     await bridge.syncRoomSessions(room)
-    bridge.autoLoadHistory(room)
     bridge.sendState(room)
     return room
   }
@@ -240,7 +239,8 @@ export async function apply(ctx, rawConfig) {
       return { room, ...result }
     },
     readMessages: (room, max, before) => hub.readChats(room, max, before),
-    loadRoomHistory,
+    handover,
+    readSessionChat,
     createRoomSession,
     setPrimarySession,
     deleteSession: deleteRoomSession,
@@ -501,6 +501,8 @@ export async function apply(ctx, rawConfig) {
         `Room members besides this machine: ${names}. Requests from peer users arrive as 【房间】 texts — answering them is your job and the reply is seen by the whole room. ` +
         `Outputs from peer AIs also arrive as 【房间】 texts for your awareness only: react locally if needed, but do not expect the reply to reach the room. ` +
         `Files you create land in the shared folder. ` +
+        `Each conversation keeps its own record: a new conversation does NOT auto-load earlier conversations. ` +
+        `When earlier context is needed, the user asks you to write a handover note into ${JSON.stringify(room.folder)}/交接单.md (room_manage handover), and the new conversation's AI reads that file itself (room_manage read_handover). ` +
         `Use room_peer_files to list or read a peer's allowed files.`
     },
   })

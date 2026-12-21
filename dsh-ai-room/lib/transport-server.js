@@ -92,6 +92,16 @@ export class RouteServer {
       const messages = hasMore ? rows.slice(-max) : rows
       return respondJson(res, 200, { ok: true, messages, hasMore, oldestSeq: messages.length ? (messages[0].seq || 0) : 0 })
     }
+    if (req.method === 'GET' && route === '/ai-room-ui/session-chat') {
+      const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+      if (!room) return respondJson(res, 404, { error: 'room not found' })
+      const sessionId = String(url.searchParams.get('sessionId') || '')
+      if (!sessionId) return respondJson(res, 400, { error: 'sessionId required' })
+      const max = Math.min(200, Math.max(1, Number(url.searchParams.get('max') || 120) || 120))
+      const beforeSeq = Math.max(0, Number(url.searchParams.get('beforeSeq') || 0) || 0)
+      const result = await this.actions.readSessionChat(room, sessionId, { max, beforeSeq })
+      return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq })
+    }
     const body = await this.json(req, res); if (!body) return
     try {
       if (req.method === 'POST' && route === '/ai-room-ui/create') {
@@ -144,11 +154,14 @@ export class RouteServer {
         const created = await this.actions.createRoomSession(room)
         return respondJson(res, 200, { ok: true, sessionId: created.sessionId, room: this.hub.roomView(created.room) })
       }
-      if (req.method === 'POST' && route === '/ai-room-ui/load-history') {
+      if (req.method === 'POST' && route === '/ai-room-ui/handover') {
         const room = this.hub.getRoom(String(body.roomId || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })
-        const loaded = await this.actions.loadRoomHistory(room)
-        return respondJson(res, 200, { ok: true, loaded: loaded.loaded, lastSeq: loaded.lastSeq, room: this.hub.roomView(loaded.room) })
+        const action = body.action === 'read' ? 'read' : body.action === 'generate' ? 'generate' : null
+        if (!action) return respondJson(res, 400, { error: 'action must be generate or read' })
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined
+        const result = await this.actions.handover(room, action, sessionId)
+        return respondJson(res, 200, { ok: true, sessionId: result.sessionId, action: result.action, file: result.file, room: this.hub.roomView(room) })
       }
       if (req.method === 'POST' && route === '/ai-room-ui/set-primary') {
         const room = this.hub.getRoom(String(body.roomId || ''))

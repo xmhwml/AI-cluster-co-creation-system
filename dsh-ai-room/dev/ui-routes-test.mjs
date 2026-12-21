@@ -12,7 +12,8 @@ const actions = {
   setToggle: async (r, key, value) => { calls.push(['setToggle', key, value]); return { [key]: value } },
   bindSession: async (r, sid) => { calls.push(['bindSession', sid]); return r },
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
-  loadRoomHistory: async (r) => { calls.push(['loadRoomHistory']); return { loaded: 2, lastSeq: 5, room: r } },
+  handover: async (r, action, sid) => { calls.push(['handover', action, sid]); return { sessionId: sid || r.id, action, file: '交接单.md', room: r } },
+  readSessionChat: async (r, sid, opts) => { calls.push(['readSessionChat', sid, opts]); return { messages: [{ seq: 7, ts: 2, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'hello' }], hasMore: false, oldestSeq: 7 } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
   deleteSession: async (r, sid) => { calls.push(['deleteSession', sid]); return r },
   approveMember: (r, mid) => { calls.push(['approveMember', mid]); return r },
@@ -77,8 +78,12 @@ check('GET state lists rooms + memberId + myName', r.status === 200 && r.json.ok
 r = await call('GET', '/ai-room-ui/sessions')
 check('GET sessions only lists live non-blank workspace sessions', r.status === 200 && r.json.sessions.length === 1 && r.json.sessions[0].title === 'T1', JSON.stringify(r.json))
 
-r = await call('GET', '/ai-room-ui/messages?roomId=KXANSWSAQ4')
-check('GET messages returns room chat list', r.status === 200 && r.json.ok && r.json.messages.length === 1 && lastCall()[0] === 'readMessages', JSON.stringify(r.json))
+  r = await call('GET', '/ai-room-ui/messages?roomId=KXANSWSAQ4')
+  check('GET messages returns room chat list', r.status === 200 && r.json.ok && r.json.messages.length === 1 && lastCall()[0] === 'readMessages', JSON.stringify(r.json))
+  r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4&sessionId=session-1&max=50&beforeSeq=10')
+  check('GET session-chat returns only that conversation messages', r.status === 200 && r.json.ok && r.json.messages.length === 1 && r.json.messages[0].text === 'hello' && lastCall()[0] === 'readSessionChat' && lastCall()[1] === 'session-1' && lastCall()[2].max === 50 && lastCall()[2].beforeSeq === 10, JSON.stringify(r.json))
+  r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4')
+  check('GET session-chat missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
 
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456' })
 check('POST create passes roomId+password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456', JSON.stringify(lastCall()))
@@ -107,8 +112,12 @@ check('POST new-session returns sessionId', r.status === 200 && r.json.sessionId
 r = await call('POST', '/ai-room-ui/import-session', { roomId: 'KXANSWSAQ4', sourceSessionId: 'session-src', targetSessionId: 'session-dst' })
 check('POST import-session calls importSession and returns count', r.status === 200 && r.json.ok && r.json.imported === 3 && r.json.targetSessionId === 'session-dst' && lastCall()[0] === 'importSession' && lastCall()[1] === 'session-src' && lastCall()[2] === 'session-dst', JSON.stringify(r.json))
 
-r = await call('POST', '/ai-room-ui/load-history', { roomId: 'KXANSWSAQ4' })
-check('POST load-history returns loaded count', r.status === 200 && r.json.loaded === 2 && r.json.lastSeq === 5, JSON.stringify(r.json))
+  r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'generate', sessionId: 'session-1' })
+  check('POST handover generate calls handover', r.status === 200 && r.json.ok && r.json.file === '交接单.md' && lastCall()[0] === 'handover' && lastCall()[1] === 'generate' && lastCall()[2] === 'session-1', JSON.stringify(r.json))
+  r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'read' })
+  check('POST handover read calls handover', r.status === 200 && r.json.ok && lastCall()[0] === 'handover' && lastCall()[1] === 'read' && lastCall()[2] === undefined, JSON.stringify(r.json))
+  r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'bogus' })
+  check('POST handover invalid action is 400', r.status === 400, JSON.stringify(r.json))
 
   r = await call('POST', '/ai-room-ui/set-primary', { roomId: 'KXANSWSAQ4', sessionId: 'session-2' })
   check('POST set-primary calls setPrimarySession', r.status === 200 && r.json.ok && lastCall()[0] === 'setPrimarySession' && lastCall()[1] === 'session-2', JSON.stringify(lastCall()))

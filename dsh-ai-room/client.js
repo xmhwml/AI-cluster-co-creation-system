@@ -1,4 +1,4 @@
-/** 灵犀（ai-room）面板：侧栏图标 + 主面板。建房/加入/成员与token余量/双开关/对话管理（房间对话默认自动载入）。 */
+/** 灵犀（ai-room）面板 + 对话区房间聊天：每个对话只显示自己的记录；用交接单延续进展。 */
 window.__ModuleLoader__.load({
   id: 'dsh-ai-room',
   factory(require) {
@@ -89,7 +89,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 房间聊天视图：用户气泡靠右 + 名字在右上角；AI 气泡靠左；同成员与其 AI 同色。 */
-    function RoomChat({ messages, memberId, embedded = false, fill = false, hasMore = false, onLoadMore = null, loadingMore = false }) {
+    function RoomChat({ messages, memberId, embedded = false, fill = false, hasMore = false, onLoadMore = null, loadingMore = false, emptyText = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [expanded, setExpanded] = React.useState({})
       const listRef = React.useRef(null)
@@ -97,6 +97,46 @@ window.__ModuleLoader__.load({
         const el = listRef.current
         if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight
       }, [list.length])
+      const dayLabel = ts => {
+        if (!ts) return ''
+        const d = new Date(ts)
+        const now = new Date()
+        const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+        if (same(d, now)) return '今天'
+        if (same(d, new Date(now.getTime() - 86400000))) return '昨天'
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日'
+      }
+      const rows = []
+      let lastDay = ''
+      list.forEach((m, idx) => {
+        const from = m.from || {}
+        const time = m.ts ? new Date(m.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
+        const day = dayLabel(m.ts)
+        if (day && day !== lastDay) {
+          lastDay = day
+          rows.push(h('div', { key: 'day-' + day + '-' + idx, style: { display: 'flex', justifyContent: 'center', padding: '2px 0' } },
+            h('span', { style: { ...hintStyle, fontSize: 10, padding: '1px 10px', borderRadius: 9, background: 'rgba(127,127,127,.12)' } }, day)))
+        }
+        if (from.kind === 'system') {
+          rows.push(h('div', { key: 'sys-' + (m.seq || m.ts || idx), style: { display: 'flex', justifyContent: 'center' } },
+            h('span', { style: { ...hintStyle, fontSize: 11, textAlign: 'center', background: 'rgba(127,127,127,.10)', borderRadius: 8, padding: '2px 8px' } }, (from.name || '系统') + '：' + m.text)))
+          return
+        }
+        const isAi = from.kind === 'ai'
+        const c = colorForMember(from.id, memberId)
+        const key = 'm-' + (m.seq || m.ts || idx)
+        const fullText = collapseRepeatedText(m.text)
+        const longText = fullText.length > 800
+        const shownText = longText && !expanded[key] ? fullText.slice(0, 800) + '…' : fullText
+        rows.push(h('div', { key, style: { display: 'flex', justifyContent: isAi ? 'flex-start' : 'flex-end' } },
+          h('div', { style: { maxWidth: '82%', padding: '7px 10px', borderRadius: 12, background: c.bg, border: '1px solid ' + c.border } },
+            h('div', { style: { fontSize: 11, fontWeight: 700, color: c.text, marginBottom: 3, textAlign: isAi ? 'left' : 'right' } },
+              (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
+            h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, shownText),
+            longText
+              ? h('button', { style: { ...smallButton, marginTop: 4, padding: '2px 8px', fontSize: 11 }, onClick: () => setExpanded(prev => ({ ...prev, [key]: !prev[key] })) }, expanded[key] ? '收起' : '展开全文')
+              : null)))
+      })
       const listNode = h('div', { ref: listRef, style: fill
         ? { display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }
         : { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: embedded ? 240 : 320, overflowY: 'auto', paddingRight: 2 } },
@@ -104,29 +144,8 @@ window.__ModuleLoader__.load({
           ? h('div', { style: { display: 'flex', justifyContent: 'center', paddingBottom: 2 } },
               h('button', { style: smallButton, disabled: loadingMore, onClick: onLoadMore }, loadingMore ? '加载中…' : '加载更早的消息'))
           : null,
-        ...list.map(m => {
-          const from = m.from || {}
-          const time = m.ts ? new Date(m.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
-          if (from.kind === 'system') {
-            return h('div', { key: m.seq || m.ts, style: { display: 'flex', justifyContent: 'center' } },
-              h('span', { style: { ...hintStyle, fontSize: 11, textAlign: 'center', background: 'rgba(127,127,127,.10)', borderRadius: 8, padding: '2px 8px' } }, (from.name || '系统') + '：' + m.text))
-          }
-          const isAi = from.kind === 'ai'
-          const c = colorForMember(from.id, memberId)
-          const key = m.seq || m.ts
-          const fullText = collapseRepeatedText(m.text)
-          const longText = fullText.length > 800
-          const shownText = longText && !expanded[key] ? fullText.slice(0, 800) + '…' : fullText
-          return h('div', { key, style: { display: 'flex', justifyContent: isAi ? 'flex-start' : 'flex-end' } },
-            h('div', { style: { maxWidth: '82%', padding: '7px 10px', borderRadius: 12, background: c.bg, border: '1px solid ' + c.border } },
-              h('div', { style: { fontSize: 11, fontWeight: 700, color: c.text, marginBottom: 3, textAlign: isAi ? 'left' : 'right' } },
-                (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
-              h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, shownText),
-              longText
-                ? h('button', { style: { ...smallButton, marginTop: 4, padding: '2px 8px', fontSize: 11 }, onClick: () => setExpanded(prev => ({ ...prev, [key]: !prev[key] })) }, expanded[key] ? '收起' : '展开全文')
-                : null))
-        }))
-      if (embedded) return list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : listNode
+        ...rows)
+      if (embedded) return list.length === 0 ? h('div', { style: { ...hintStyle, padding: '14px 4px' } }, emptyText || '还没有消息') : listNode
       return h('div', { style: { marginTop: 12, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-tertiary, rgba(127,127,127,.04))' } },
         h('div', { style: { ...sectionTitleStyle, marginBottom: 8 } }, '房间聊天'),
         list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : null,
@@ -177,12 +196,17 @@ window.__ModuleLoader__.load({
       const rootRef = React.useRef(null)
       const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
-      const [latest, setLatest] = React.useState([])
       const [memberId, setMemberId] = React.useState('')
-      const [hasMore, setHasMore] = React.useState(false)
+      const [mode, setMode] = React.useState('session')
+      const [sessionLatest, setSessionLatest] = React.useState([])
+      const [sessionOlder, setSessionOlder] = React.useState([])
+      const [sessionHasMore, setSessionHasMore] = React.useState(false)
+      const [roomLatest, setRoomLatest] = React.useState([])
+      const [roomOlder, setRoomOlder] = React.useState([])
+      const [roomHasMore, setRoomHasMore] = React.useState(false)
       const [loadingOlder, setLoadingOlder] = React.useState(false)
-      const [older, setOlder] = React.useState([])
-      const firstLoadRef = React.useRef(true)
+      const [notice, setNotice] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -194,55 +218,107 @@ window.__ModuleLoader__.load({
         const timer = setInterval(read, 400)
         return () => clearInterval(timer)
       }, [])
+      // 切换会话时重置本对话消息（每个对话只看自己的记录）。
       React.useEffect(() => {
-        firstLoadRef.current = true
-        setOlder([])
-        setHasMore(false)
-        if (!sessionId) { setRoom(null); setLatest([]); return undefined }
+        setSessionLatest([])
+        setSessionOlder([])
+        setSessionHasMore(false)
+        setNotice('')
+        if (!sessionId) { setRoom(null); return undefined }
         let cancelled = false
-        const load = () => {
+        const loadState = () => {
           api('/state').then(st => {
             if (cancelled) return
-            const rooms = st.rooms || []
-            const r = rooms.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
+            const rows = st.rooms || []
+            const found = rows.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
             setMemberId(st.memberId || '')
-            if (!r) { setRoom(null); setLatest([]); setOlder([]); return undefined }
-            setRoom(r)
-            return api('/messages?roomId=' + encodeURIComponent(r.roomId) + '&max=120').then(v => {
-              if (cancelled) return
-              setLatest(v.messages || [])
-              if (firstLoadRef.current) { firstLoadRef.current = false; setHasMore(!!v.hasMore) }
-            })
+            setRoom(found || null)
           }).catch(() => {})
         }
-        load()
-        const timer = setInterval(load, 2500)
+        loadState()
+        const timer = setInterval(loadState, 4000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [sessionId])
-      const messages = older.concat(latest)
+      // 当前显示的模式：本对话（默认，只有这个对话自己的记录）/ 房间记录（整个房间的聊天）。
+      React.useEffect(() => {
+        if (!room || !sessionId) return undefined
+        let cancelled = false
+        const fetchChat = () => {
+          if (mode === 'session') {
+            api('/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
+              .then(v => {
+                if (cancelled) return
+                setSessionLatest(v.messages || [])
+                setSessionHasMore(!!v.hasMore)
+              }).catch(() => {})
+          } else {
+            api('/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120')
+              .then(v => {
+                if (cancelled) return
+                setRoomLatest(v.messages || [])
+                setRoomHasMore(!!v.hasMore)
+              }).catch(() => {})
+          }
+        }
+        fetchChat()
+        const timer = setInterval(fetchChat, 2500)
+        return () => { cancelled = true; clearInterval(timer) }
+      }, [room && room.roomId, sessionId, mode])
+      const messages = mode === 'session' ? sessionOlder.concat(sessionLatest) : roomOlder.concat(roomLatest)
+      const hasMore = mode === 'session' ? sessionHasMore : roomHasMore
       const loadOlder = () => {
         if (!room || loadingOlder) return
-        const base = (older[0] && older[0].seq) || (latest[0] && latest[0].seq) || 0
+        const first = messages[0]
+        const base = first && first.seq ? first.seq : 0
         if (!base) return
         setLoadingOlder(true)
-        api('/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120&before=' + base)
+        const url = mode === 'session'
+          ? '/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120&beforeSeq=' + base
+          : '/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120&before=' + base
+        api(url)
           .then(v => {
-            setOlder(prev => (v.messages || []).concat(prev))
-            setHasMore(!!v.hasMore)
+            if (mode === 'session') {
+              setSessionOlder(prev => (v.messages || []).concat(prev))
+              setSessionHasMore(!!v.hasMore)
+            } else {
+              setRoomOlder(prev => (v.messages || []).concat(prev))
+              setRoomHasMore(!!v.hasMore)
+            }
           })
           .catch(() => {})
           .finally(() => setLoadingOlder(false))
       }
+      const runHandover = action => {
+        if (!room || busy) return
+        setBusy(true)
+        api('/handover', { roomId: room.roomId, action, sessionId })
+          .then(v => { setNotice(action === 'generate' ? '已让 AI 整理交接单（写入 ' + (v.file || '交接单.md') + '）…' : '已让 AI 读取交接单…') })
+          .catch(e => setNotice('操作失败：' + e.message))
+          .finally(() => setBusy(false))
+      }
       if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
+      const tabStyle = active => ({ padding: '2px 10px', borderRadius: 8, fontSize: 12, cursor: 'pointer', border: '1px solid ' + (active ? ACCENT : BORDER), background: active ? 'rgba(91,124,250,.12)' : 'transparent', color: active ? ACCENT : 'inherit', fontWeight: active ? 700 : 400 })
+      const handoverExists = !!(room.handover && room.handover.exists)
       return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0' } },
         h('style', null, ROOM_FRAME_CSS),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '2px 2px 8px', flexShrink: 0 } },
-          h('span', { style: { fontWeight: 700, fontSize: 13 } }, '灵犀 ' + room.roomId + ' · 房间聊天'),
-          h('span', { style: hintStyle }, (room.members ? room.members.length : 0) + ' 人'),
-          h('span', { style: { flex: 1 } }),
-          h('span', { style: hintStyle }, '用户靠右 · AI 靠左 · 颜色区分成员')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 2px 8px', flexShrink: 0, flexWrap: 'wrap' } },
+          h('span', { style: { fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 } },
+            '灵犀 ' + room.roomId,
+            h('span', { style: hintStyle }, (room.members ? room.members.length : 0) + ' 人'),
+            sessionId === room.localSessionId ? h('span', { style: { ...chipAccentStyle, fontSize: 10, padding: '1px 6px' } }, '接收房间消息') : null,
+            room.quotaOk === false ? h('span', { style: { ...chipStyle, fontSize: 10, padding: '1px 6px', color: '#b45309', borderColor: 'rgba(217,119,6,.4)' } }, '额度不足 · 已暂停注入') : null),
+          h('span', { style: { flex: 1, minWidth: 4 } }),
+          h('button', { style: tabStyle(mode === 'session'), onClick: () => setMode('session') }, '本对话'),
+          h('button', { style: tabStyle(mode === 'room'), onClick: () => setMode('room') }, '房间记录'),
+          h('button', { style: smallButton, disabled: busy, title: '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md', onClick: () => runHandover('generate') }, '生成交接单'),
+          h('button', { style: { ...smallButton, opacity: handoverExists ? 1 : 0.45 }, disabled: busy || !handoverExists, title: handoverExists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => runHandover('read') }, '读取交接单')),
+        notice ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } }, notice) : null,
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-          h(RoomChat, { messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder })),
+          h(RoomChat, {
+            key: mode === 'session' ? 'session-' + sessionId : 'room-' + room.roomId,
+            messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
+            emptyText: mode === 'session' ? '这个对话还没有消息——在下方输入框说句话开始吧' : '房间里还没有消息',
+          })),
         h('div', { style: { flexShrink: 0 } }, children))
     }
 
@@ -335,6 +411,7 @@ window.__ModuleLoader__.load({
           room.hasPassword ? h('span', { style: chipStyle, title: '设置了密码' }, '🔒 加密') : null,
           isOwner ? h('span', { style: chipAccentStyle }, '房主') : null,
           h('span', { style: chipStyle }, room.relay ? '公网中继' : '直连'),
+          room.handover && room.handover.exists ? h('span', { style: chipStyle, title: '共享文件夹里已有 交接单.md' }, '有交接单') : null,
           h('span', { style: { flex: 1 } }),
           h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
         h('div', { style: { ...linkPathStyle, marginTop: 6 } }, '共享文件夹：' + room.sharedFolder),
@@ -346,7 +423,7 @@ window.__ModuleLoader__.load({
         room.quotaOk === false ? h('div', { style: { ...hintStyle, marginTop: 6 } }, '本机额度暂时用尽：房间消息已暂停注入 AI（仍会显示在聊天里），恢复额度后在本对话发一条消息即可自动补上。') : null,
 
         h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '对话（房间工作区 · 可开多个对话）'),
-        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '与左侧「灵犀 ' + room.roomId + '」工作区的对话同步：左侧新建/删除这里也会同步；新对话会自动载入房间此前的记录'),
+        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '与左侧「灵犀 ' + room.roomId + '」工作区的对话同步；每个对话只保留自己的记录，新对话不会自动载入旧记录。要延续进展：在旧对话里点「生成交接单」，新对话里点「读取交接单」' + (room.handover && room.handover.exists ? '（已有交接单）' : '')),
         convs.length === 0 ? h('div', { style: hintStyle }, '还没有对话：点下方「＋ 新建对话」，或到左侧「灵犀 ' + room.roomId + '」工作区新建一个对话') : null,
         ...convs.map(sid => h('div', { key: sid, style: convRowStyle },
           h('span', { style: { ...dotStyle, background: sid === room.localSessionId ? '#34c77b' : '#9aa4b2' } }),
@@ -364,7 +441,7 @@ window.__ModuleLoader__.load({
           } }, '删除'))),
         h('div', { style: { ...rowStyle, marginTop: 6, marginBottom: 0, flexWrap: 'wrap' } },
           h('button', { style: ghostButton, disabled: busy, onClick: () => onNewSession(room.roomId) }, '＋ 新建对话'),
-          h('button', { style: ghostButton, disabled: busy, onClick: () => setPicking(v => !v) }, picking ? '收起列表' : '载入已有对话…'),
+          h('button', { style: ghostButton, disabled: busy, onClick: () => setPicking(v => !v) }, picking ? '收起列表' : '导入其他对话记录…'),
           h('button', { style: ghostButton, onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
           h('button', { style: ghostButton, onClick: copyInvite }, '复制邀请串'),
           copied ? h('span', { style: { ...hintStyle, color: '#2f7d4f' } }, copied) : null),
@@ -464,6 +541,19 @@ window.__ModuleLoader__.load({
         if (!sessionId) return
         try { ctx.uiWorkspace.openSession(sessionId) } catch (e) { setError('打开对话失败：' + (e?.message || e)) }
       }
+      const copyInstallGuide = () => {
+        const lines = [
+          '【灵犀插件安装】',
+          '1. 词元工坊 → 插件 → 实验性插件 → 打开「自定义插件索引」',
+          '2. 切到「发现」→ 添加索引源 → 填：',
+          '   https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json',
+          '3. 保存后在搜索框搜 dsh-ai-room（或「灵犀」）→ 安装 → 刷新页面',
+          '离线包：https://github.com/xmhwml/AI-cluster-co-creation-system/releases/latest',
+        ]
+        navigator.clipboard.writeText(lines.join('\n'))
+          .then(() => { setNotice('已复制「灵犀插件安装指引」，直接发给朋友即可。'); setTimeout(() => setNotice(''), 4000) })
+          .catch(() => setError('复制失败：请手动把索引地址发给朋友'))
+      }
       const rooms = state?.rooms || []
       const ownedCount = rooms.filter(r => r.isOwner).length
       const savedName = state?.myName || state?.machine || ''
@@ -482,7 +572,7 @@ window.__ModuleLoader__.load({
 
         state && rooms.length === 0 ? h('div', { style: sectionStyle },
           h('div', { style: sectionTitleStyle }, '三步开始'),
-          h('div', { style: hintStyle }, '① 在下方创建房间（自动生成 10 位强房号和随机强密码）'),
+          h('div', { style: hintStyle }, '① 在下方创建房间（自动生成 10 位强房号，可设强密码）'),
           h('div', { style: hintStyle }, '② 把房号+密码发给朋友（建房成功会自动复制到剪贴板）'),
           h('div', { style: hintStyle }, '③ 对方在「加入房间」发送申请，你在这里点「同意」即可开始'),
           h('div', { style: hintStyle }, '已有房间？直接用下方「加入房间」填房号申请加入。')) : null,
@@ -532,7 +622,7 @@ window.__ModuleLoader__.load({
               }
               return v
             }).catch(() => {}),
-          }, '创建房间（自动建工作区与主对话）')),
+          }, '创建房间（自动建工作区）')),
 
         h('div', { style: sectionStyle },
           h('div', { style: sectionTitleStyle }, '加入房间'),
@@ -547,7 +637,7 @@ window.__ModuleLoader__.load({
               return v
             }).catch(() => {}),
           }, '发送加入申请（需房主同意）'),
-          h('div', { style: { ...hintStyle, marginTop: 6 } }, '加入后你的 AI 会自动载入房间此前的对话记录；也可以在房间卡片里「载入已有对话…」把某个本机对话的记录复制到房间工作区的对话里。')),
+        h('div', { style: { ...hintStyle, marginTop: 6 } }, '加入后房间的聊天记录会同步到本地「房间记录」；新对话不会自动载入旧记录，需要延续时在旧对话点「生成交接单」、新对话点「读取交接单」。')),
 
         rooms.length
           ? rooms.map(room => h(RoomCard, {
@@ -568,7 +658,11 @@ window.__ModuleLoader__.load({
               onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
             }))
           : h('div', { style: { ...hintStyle, marginTop: 16, textAlign: 'center', padding: '18px 0' } }, '还没有房间：创建一个，或输入对方给的房间号加入。'),
-        h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6 } }, h(SparkIcon), '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。'))
+        h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h(SparkIcon),
+          '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。',
+          h('span', { style: { flex: 1 } }),
+          h('button', { style: { ...smallButton, padding: '3px 9px' }, onClick: copyInstallGuide, title: '复制给朋友的安装步骤（含索引地址）' }, '复制朋友的安装指引')))
     }
 
     return {

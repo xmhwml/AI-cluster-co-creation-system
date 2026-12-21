@@ -29,4 +29,7 @@ const entry = {
 if (pkg.engines && pkg.engines.dsh) entry.engines = { dsh: pkg.engines.dsh }
 plugin.versions = [entry, ...plugin.versions.filter(v => v.version !== pkg.version)]
 fs.writeFileSync(indexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
-console.log('updated index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7))
+// 仓库根目录也放一份 index.json：朋友在 Discover 里直接填仓库地址（不填路径）也能读到。
+const rootIndexPath = path.join(root, 'index.json')
+fs.writeFileSync(rootIndexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
+console.log('updated index.json + root index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7))
