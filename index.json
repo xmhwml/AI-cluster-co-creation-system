@@ -1,0 +1,162 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Lingxi plugins",
+    "zh": "灵犀插件"
+  },
+  "description": {
+    "en": "Plugin index for Lingxi (ai-room): a multi-computer shared room for DeepSeek Harness.",
+    "zh": "灵犀（ai-room）插件索引：DeepSeek Harness 多机共享房间。"
+  },
+  "metadata": {
+    "categories": {
+      "collaboration": {
+        "title": {
+          "en": "Collaboration",
+          "zh": "协作"
+        }
+      }
+    },
+    "labels": {
+      "multi-machine": {
+        "title": {
+          "en": "Multi-machine",
+          "zh": "多机"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-ai-room",
+      "title": {
+        "en": "Lingxi (dsh-ai-room)",
+        "zh": "灵犀（dsh-ai-room）"
+      },
+      "description": {
+        "en": "Join several DeepSeek Harness computers into one room: chats and AI replies stay in sync, shared files sync both ways, and each machine uses its own account.",
+        "zh": "多台电脑共用一个对话：10 位强房号 + 强密码 + 房主审批，房间即工作区可开多个对话，消息与文件双向同步，支持跨网中继与任意 AI 的 MCP 接入。"
+      },
+      "icon": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/icon.svg",
+      "author": "xmhwml",
+      "metadata": {
+        "category": "collaboration",
+        "labels": [
+          "multi-machine"
+        ],
+        "keywords": [
+          "dsh-ai-room",
+          "灵犀",
+          "Lingxi",
+          "ai-room",
+          "airoom",
+          "多机协作",
+          "共享对话",
+          "协作",
+          "房间",
+          "共享工作区",
+          "多电脑",
+          "聊天"
+        ]
+      },
+      "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
+      "repository": {
+        "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+        "directory": "dsh-ai-room"
+      },
+      "versions": [
+        {
+          "version": "1.2.6",
+          "publishTimestamp": 1797896987,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "3f0359ff98ddba7e8986bf75e2c8dbcd87eae464",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.5",
+          "publishTimestamp": 1797870699,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "0c28f15a4e27b87ac62eb864296f4b2b6686316e",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.4",
+          "publishTimestamp": 1797869819,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "80edda93578f543f0b3ce6a93ce579c2ff5ae53a",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.3",
+          "publishTimestamp": 1797869232,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "283c861cc45c69e2c4e3705ce22f5aed1f539da6",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.2",
+          "publishTimestamp": 1797867929,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "c5c4f2de831c6ab1cfb95853667ad21eff5be26c",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.1",
+          "publishTimestamp": 1797859952,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "967dcded558660b9d0346f8aa414bfa3542ca2fb",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1797855732,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "df9c32ba3c67456f5454bdd43dc829f12e1b2240",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        }
+      ]
+    }
+  ]
+}

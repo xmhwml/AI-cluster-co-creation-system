@@ -41,7 +41,9 @@
       "author": "xmhwml",
       "metadata": {
         "category": "collaboration",
-        "labels": ["multi-machine"],
+        "labels": [
+          "multi-machine"
+        ],
         "keywords": [
           "dsh-ai-room",
           "灵犀",
@@ -63,6 +65,19 @@
         "directory": "dsh-ai-room"
       },
       "versions": [
+        {
+          "version": "1.2.6",
+          "publishTimestamp": 1797896987,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "3f0359ff98ddba7e8986bf75e2c8dbcd87eae464",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
         {
           "version": "1.2.5",
           "publishTimestamp": 1797870699,
