@@ -267,14 +267,22 @@ export class RoomHub {
   /** 读取房间聊天记录（聊天视图用）；含系统备注，按 seq 升序返回 before 之前最近 max 条。 */
   readChats(room, max = 150, before = 0) {
     const out = []
+    const logPath = nodePath.join(room.folder, 'room-log.jsonl')
     try {
-      const raw = nodeFs.readFileSync(nodePath.join(room.folder, 'room-log.jsonl'), 'utf8')
-      for (const line of raw.split(/\r?\n/)) {
-        if (!line.trim()) continue
-        try {
-          const m = JSON.parse(line)
-          if (m && m.kind === 'chat' && typeof m.text === 'string') out.push(m)
-        } catch { /* skip bad line */ }
+      const stat = nodeFs.statSync(logPath)
+      const cache = room._chatCache
+      if (cache && cache.mtimeMs === stat.mtimeMs && cache.size === stat.size) {
+        out.push(...cache.chats)
+      } else {
+        const raw = nodeFs.readFileSync(logPath, 'utf8')
+        for (const line of raw.split(/\r?\n/)) {
+          if (!line.trim()) continue
+          try {
+            const m = JSON.parse(line)
+            if (m && m.kind === 'chat' && typeof m.text === 'string') out.push(m)
+          } catch { /* skip bad line */ }
+        }
+        room._chatCache = { mtimeMs: stat.mtimeMs, size: stat.size, chats: out.slice() }
       }
     } catch { /* log missing: fall back to ring */ }
     if (out.length === 0) {
