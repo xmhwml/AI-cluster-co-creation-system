@@ -40,6 +40,19 @@
       },
       "versions": [
         {
+          "version": "1.2.4",
+          "publishTimestamp": 1797869819,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmhwml/AI-cluster-co-creation-system",
+            "commit": "80edda93578f543f0b3ce6a93ce579c2ff5ae53a",
+            "path": "dsh-ai-room"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
           "version": "1.2.3",
           "publishTimestamp": 1797869232,
           "source": {
