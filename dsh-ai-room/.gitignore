@@ -1,0 +1,8 @@
+node_modules/
+pack-out/
+*.tgz
+*.log
+dev/*.out
+dev/*.err
+.DS_Store
+Thumbs.db

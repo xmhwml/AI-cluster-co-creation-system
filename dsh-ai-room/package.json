@@ -1,0 +1,48 @@
+{
+  "name": "dsh-ai-room",
+  "version": "1.2.0",
+  "license": "MIT",
+  "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xmhwml/AI-cluster-co-creation-system.git"
+  },
+  "type": "module",
+  "description": "灵犀（Lingxi）：多台电脑共用一个对话——10 位强房号 + 强密码 + 房主审批，房间=工作区可开多个对话，房间消息与文件双向同步，支持跨网中继、对等文件读取与任意 AI 的 MCP 接入。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./standalone/*": "./standalone/*"
+  },
+  "bin": {
+    "ai-room-mcp": "./standalone/mcp-server.mjs"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "standalone",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}

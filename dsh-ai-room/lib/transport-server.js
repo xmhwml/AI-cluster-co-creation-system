@@ -1,0 +1,279 @@
+/** Room HTTP endpoints registered on the DSH webserver: hello, SSE stream, msg uplink, file pull. @module */
+
+import nodeFs from 'node:fs'
+import nodePath from 'node:path'
+import { readBody, respondJson, safeRel } from './util.js'
+
+const SSE_HEARTBEAT_MS = 15000
+
+/** Registers /ai-room/* routes on the host webserver. Every instance serves them; peers dial in or out. */
+export class RouteServer {
+  constructor(ctx, deps, config) {
+    this.ctx = ctx
+    this.hub = deps.hub
+    this.bridge = deps.bridge
+    this.filesync = deps.filesync
+    /** V2 wiring: {relay, actions:{createRoom, joinByNumber, leaveRoom, setToggle}, quota} 由 index 注入。 */
+    this.actions = deps.actions
+    this.quota = deps.quota
+    this.config = config
+    this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
+    /** roomId → Set<{res, memberId}>. */
+    this.clients = new Map()
+    this.heartbeat = null
+  }
+
+  start() {
+    const dispose = this.ctx.webServer.register({
+      kind: 'prefix',
+      path: '/ai-room',
+      auth: 'anonymous',
+      handler: (req, res) => { this.handle(req, res).catch(error => { this.log.warn('ai-room route error', error?.message || error); respondJson(res, 500, { error: String(error?.message || error) }) }) },
+    })
+    // UI 专用：要求 GUI 登录（owner cookie），避免局域网内匿名读取房间与密钥。
+    const disposeUi = this.ctx.webServer.register({
+      kind: 'prefix',
+      path: '/ai-room-ui',
+      auth: 'required',
+      handler: (req, res) => { this.handleUi(req, res).catch(error => { this.log.warn('ai-room ui error', error?.message || error); respondJson(res, 500, { error: String(error?.message || error) }) }) },
+    })
+    this.heartbeat = this.ctx.timer.interval(() => {
+      for (const clients of this.clients.values()) {
+        for (const client of clients) { try { client.res.write(': ping\n\n') } catch { clients.delete(client) } }
+      }
+    }, SSE_HEARTBEAT_MS)
+    return () => { this.heartbeat?.(); dispose(); disposeUi() }
+  }
+
+  /** UI JSON API（同源 fetch，GUI 登录态放行）。 */
+  async handleUi(req, res) {
+    const url = new URL(req.url || '/', 'http://local')
+    const route = url.pathname
+    if (req.method === 'GET' && route === '/ai-room-ui/state') {
+      return respondJson(res, 200, {
+        ok: true,
+        machine: this.hub.machine,
+        memberId: this.hub.memberId,
+        quota: this.quota?.snapshot() ?? null,
+        rooms: this.hub.listRooms().map(room => this.hub.roomView(room)),
+      })
+    }
+    if (req.method === 'GET' && route === '/ai-room-ui/sessions') {
+      const list = await this.ctx.sessionController.list({})
+      // 只列仍挂在工作区里的「现有对话」；已归档/删除的会话不再出现（与左侧对话树一致）。
+      let live = null
+      try {
+        live = new Set()
+        for (const ws of this.ctx.workspaceRegistry.list()) for (const sid of ws.sessionIds) live.add(sid)
+      } catch { live = null }
+      return respondJson(res, 200, {
+        ok: true,
+        sessions: list.items
+          .filter(item => !item.blank && (!live || live.has(item.sessionId)))
+          .slice(0, 100)
+          .map(item => ({
+            sessionId: item.sessionId,
+            cwd: item.cwd || '',
+            updatedAt: item.updatedAt,
+            running: item.running,
+            blank: item.blank === true,
+            title: item.projections?.values?.title || item.projections?.values?.sessionTitle || '',
+          })),
+      })
+    }
+    const body = await this.json(req, res); if (!body) return
+    try {
+      if (req.method === 'POST' && route === '/ai-room-ui/create') {
+        const roomId = typeof body.roomId === 'string' && body.roomId.trim() !== '' ? body.roomId.trim() : undefined
+        const room = await this.actions.createRoom({ roomId, password: body.password || '', name: body.name || '' })
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(room) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/join') {
+        const room = await this.actions.joinRoom({ roomId: String(body.roomId || ''), password: body.password || '' })
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(room) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/leave') {
+        return respondJson(res, 200, { ok: await this.actions.leaveRoom(String(body.roomId || '')) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/toggle') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const toggles = await this.actions.setToggle(room, String(body.key || ''), body.value === true)
+        return respondJson(res, 200, { ok: true, toggles })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/invite') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        let base = ''
+        try { base = this.ctx.webServer.getOrigin() } catch { base = '' }
+        return respondJson(res, 200, { ok: true, invite: `airoom://${room.id}@${base || '（本机地址）'}|${room.key}` })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/bind') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') return respondJson(res, 400, { error: 'sessionId required' })
+        const bound = await this.actions.bindSession(room, body.sessionId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(bound) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/new-session') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const created = await this.actions.createRoomSession(room)
+        return respondJson(res, 200, { ok: true, sessionId: created.sessionId, room: this.hub.roomView(created.room) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/load-history') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const loaded = await this.actions.loadRoomHistory(room)
+        return respondJson(res, 200, { ok: true, loaded: loaded.loaded, lastSeq: loaded.lastSeq, room: this.hub.roomView(loaded.room) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/set-primary') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.sessionId !== 'string' || body.sessionId === '') return respondJson(res, 400, { error: 'sessionId required' })
+        const updated = await this.actions.setPrimarySession(room, body.sessionId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/approve') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.memberId !== 'string' || body.memberId === '') return respondJson(res, 400, { error: 'memberId required' })
+        const updated = this.actions.approveMember(room, body.memberId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/reject') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.memberId !== 'string' || body.memberId === '') return respondJson(res, 400, { error: 'memberId required' })
+        const updated = this.actions.rejectMember(room, body.memberId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/kick') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.memberId !== 'string' || body.memberId === '') return respondJson(res, 400, { error: 'memberId required' })
+        const updated = this.actions.kickMember(room, body.memberId)
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
+      respondJson(res, 404, { error: 'unknown ui route' })
+    } catch (error) {
+      respondJson(res, 400, { ok: false, error: String(error?.message || error) })
+    }
+  }
+
+  /** Broadcast one stored message to every SSE client of the room. */
+  pushToClients(room, stored) {
+    const clients = this.clients.get(room.id)
+    if (!clients) return
+    const frame = `event: room\ndata: ${JSON.stringify(stored)}\n\n`
+    for (const client of [...clients]) {
+      try { client.res.write(frame) } catch { clients.delete(client) }
+    }
+  }
+
+  async handle(req, res) {
+    const url = new URL(req.url || '/', 'http://local')
+    const route = url.pathname
+    if (req.method === 'POST' && route === '/ai-room/hello') return this.hello(req, res)
+    if (req.method === 'GET' && route === '/ai-room/stream') return this.stream(req, res, url)
+    if (req.method === 'POST' && route === '/ai-room/msg') return this.msg(req, res)
+    if (req.method === 'POST' && route === '/ai-room/pull') return this.pull(req, res)
+    if (req.method === 'POST' && route === '/ai-room/pull-chunk') return this.pullChunk(req, res)
+    respondJson(res, 404, { error: 'unknown room route' })
+  }
+
+  async hello(req, res) {
+    const body = await this.json(req, res); if (!body) return
+    const room = this.hub.getRoom(String(body.roomId || ''))
+    if (!room) return respondJson(res, 404, { error: 'room not found' })
+    if (body.key !== room.key) return respondJson(res, 401, { error: 'bad room key' })
+    const member = { ...(body.member || {}), side: 'remote' }
+    if (typeof member.id !== 'string' || member.id.length === 0) return respondJson(res, 400, { error: 'member.id required' })
+    room.members.set(member.id, { ...member, lastSeen: Date.now() })
+    this.hub.ingest(room, { id: 'mem-' + member.id + '-' + Date.now(), ts: Date.now(), from: { id: 'system', name: 'ai-room', kind: 'system', side: 'local' }, kind: 'member', event: 'join', member })
+    respondJson(res, 200, { ok: true, lastSeq: room.seq, members: [...room.members.values()], proto: 1 })
+  }
+
+  async stream(req, res, url) {
+    const room = this.hub.getRoom(url.searchParams.get('roomId') || '')
+    if (!room) return respondJson(res, 404, { error: 'room not found' })
+    if (url.searchParams.get('key') !== room.key) return respondJson(res, 401, { error: 'bad room key' })
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
+    const lastEventId = Number(req.headers['last-event-id'] || url.searchParams.get('after') || 0)
+    for (const stored of room.ring) {
+      if (stored.seq > lastEventId) res.write(`id: ${stored.seq}\nevent: room\ndata: ${JSON.stringify(stored)}\n\n`)
+    }
+    let clients = this.clients.get(room.id)
+    if (!clients) { clients = new Set(); this.clients.set(room.id, clients) }
+    const client = { res, memberId: url.searchParams.get('member') || '' }
+    clients.add(client)
+    req.on('close', () => { clients.delete(client) })
+  }
+
+  async msg(req, res) {
+    const body = await this.json(req, res); if (!body) return
+    const room = this.hub.getRoom(String(body.roomId || ''))
+    if (!room) return respondJson(res, 404, { error: 'room not found' })
+    if (body.key !== room.key) return respondJson(res, 401, { error: 'bad room key' })
+    await this.bridge.admitInbound(room, body.msg)
+    respondJson(res, 200, { ok: true })
+  }
+
+  async pull(req, res) {
+    const body = await this.json(req, res); if (!body) return
+    const room = this.findRoomForKey(body)
+    if (!room) return respondJson(res, 401, { error: 'bad room key' })
+    const rel = String(body.path || '')
+    if (!safeRel(rel)) return respondJson(res, 400, { error: 'bad path' })
+    const abs = nodePath.join(room.folder, rel)
+    let stat
+    try { stat = nodeFs.statSync(abs) } catch { return respondJson(res, 404, { error: 'file not found' }) }
+    if (!stat.isFile()) return respondJson(res, 400, { error: 'not a file' })
+    if (stat.size > this.config.maxFileMB * 1024 * 1024) return respondJson(res, 413, { error: 'file too large' })
+    const chunkBytes = this.config.chunkKB * 1024
+    const chunks = Math.max(1, Math.ceil(stat.size / chunkBytes))
+    const value = { ok: true, size: stat.size, mtimeMs: stat.mtimeMs, chunks }
+    if (chunks === 1) {
+      value.data = nodeFs.readFileSync(abs).toString('base64')
+      value.index = 0
+    }
+    respondJson(res, 200, value)
+  }
+
+  async pullChunk(req, res) {
+    const body = await this.json(req, res); if (!body) return
+    const room = this.findRoomForKey(body)
+    if (!room) return respondJson(res, 401, { error: 'bad room key' })
+    const rel = String(body.path || '')
+    if (!safeRel(rel)) return respondJson(res, 400, { error: 'bad path' })
+    const abs = nodePath.join(room.folder, rel)
+    let stat
+    try { stat = nodeFs.statSync(abs) } catch { return respondJson(res, 404, { error: 'file not found' }) }
+    const chunkBytes = this.config.chunkKB * 1024
+    const index = Number(body.index || 0)
+    const start = index * chunkBytes
+    if (start >= stat.size) return respondJson(res, 400, { error: 'index out of range' })
+    const fd = nodeFs.openSync(abs, 'r')
+    try {
+      const buffer = Buffer.alloc(Math.min(chunkBytes, stat.size - start))
+      nodeFs.readSync(fd, buffer, 0, buffer.length, start)
+      respondJson(res, 200, { ok: true, index, data: buffer.toString('base64') })
+    } finally { nodeFs.closeSync(fd) }
+  }
+
+  findRoomForKey(body) {
+    for (const room of this.hub.listRooms()) if (body.key === room.key) return room
+    return undefined
+  }
+
+  async json(req, res) {
+    try {
+      const text = await readBody(req)
+      const value = JSON.parse(text || '{}')
+      return value
+    } catch (error) {
+      respondJson(res, 400, { error: String(error?.message || error) })
+      return null
+    }
+  }
+}

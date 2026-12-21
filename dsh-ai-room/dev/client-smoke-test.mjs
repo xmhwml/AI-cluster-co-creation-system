@@ -1,0 +1,136 @@
+/** Panel 渲染冒烟测试：最小 React stub 实跑 client.js 里的 Panel / RoomCard，确保无运行时错误。 */
+import nodeFs from 'node:fs'
+import nodeVm from 'node:vm'
+
+const code = nodeFs.readFileSync('D:/插件/dsh-ai-room/client.js', 'utf8')
+
+let loaded = null
+const sandbox = {
+  window: { __ModuleLoader__: { load: cfg => { loaded = cfg } } },
+  console,
+  crypto: globalThis.crypto,
+  navigator: { clipboard: { writeText: async () => {} } },
+  fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
+  setTimeout, clearTimeout, setInterval, clearInterval,
+}
+const context = nodeVm.createContext(sandbox)
+nodeVm.runInContext(code, context, { filename: 'client.js' })
+if (!loaded || typeof loaded.factory !== 'function') throw new Error('client.js did not call ModuleLoader.load')
+
+// ---------- 最小 React stub ----------
+let hookCursor = 0
+let hookOverrides = []
+const React = {
+  createElement(type, props, ...children) { return { type, props: props || {}, children } },
+  useState(init) {
+    const i = hookCursor
+    hookCursor += 1
+    if (hookOverrides[i] !== undefined) return [hookOverrides[i], () => {}]
+    return [typeof init === 'function' ? init() : init, () => {}]
+  },
+  useCallback(fn) { return fn },
+  useEffect() {},
+  useMemo(fn) { return fn() },
+  useRef(value) { return { current: value } },
+}
+function beginHooks(overrides) { hookCursor = 0; hookOverrides = overrides || [] }
+
+// ---------- 渲染遍历 ----------
+let texts = []
+let panelOverrides = []
+function walk(node) {
+  if (node === null || node === undefined || node === false || node === true) return
+  if (typeof node === 'string' || typeof node === 'number') { texts.push(String(node)); return }
+  if (Array.isArray(node)) { for (const child of node) walk(child); return }
+  if (typeof node !== 'object') return
+  if (typeof node.type === 'function') {
+    const name = node.type.name || ''
+    beginHooks(name === 'Panel' ? panelOverrides : [])
+    const props = Object.assign({}, node.props || {}, { children: node.children && node.children.length === 1 ? node.children[0] : node.children })
+    walk(node.type(props))
+    return
+  }
+  walk(node.children)
+  if (node.props && node.props.children && node.props.children !== undefined) walk(node.props.children)
+}
+let registered = {}
+const ctx = {
+  slots: {
+    inject(name, fn) { fn() },
+    register(spec, component) { registered[spec.name] = component; return () => {} },
+  },
+  uiWorkspace: { openSession() {} },
+}
+const plugin = loaded.factory(name => (name === 'react' ? React : {}))
+plugin.apply(ctx)
+
+function renderPanel(overrides) {
+  panelOverrides = overrides || []
+  texts = []
+  beginHooks(panelOverrides)
+  const out = registered.main()
+  walk(out)
+  return texts.join(' ')
+}
+
+let ok = 0
+let total = 0
+const check = (label, cond, detail) => {
+  total += 1
+  if (cond) ok += 1
+  console.log((cond ? 'PASS ' : 'FAIL ') + label + (cond ? '' : ' :: ' + (detail || '')))
+}
+
+// 1) apply 注册槽位
+check('apply registers main + sidebar slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function', Object.keys(registered).join(','))
+
+// 2) 无房间时渲染
+try {
+  const text = renderPanel([])
+  check('Panel renders without rooms', text.includes('灵犀') && text.includes('创建房间') && text.includes('加入房间'), text.slice(0, 200))
+} catch (error) { check('Panel renders without rooms', false, error.stack || String(error)) }
+
+// 3) 有房间时渲染（房主 + 待审批 + 等待同意 + 被移出）
+const fakeState = {
+  memberId: 'm-me',
+  rooms: [
+    {
+      roomId: 'KXANSWSAQ4', name: '', hasPassword: true, password: 'zm@4Km4Fr+%w^D',
+      sharedFolder: 'C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4',
+      localSessionId: 'session-a', workspaceId: 'ws-1', sessions: ['session-a', 'session-b'],
+      quotaOk: true, relay: true, isOwner: true, ownerId: 'm-me', approved: true, kicked: false,
+      pending: [{ id: 'm-peer', name: 'PeerName', machine: 'mock-machine' }],
+      peers: [], members: [
+        { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', fallback: false, allowPeerRead: true },
+        { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
+      ],
+    },
+    {
+      roomId: 'WAITINGWB12', name: '', hasPassword: false, password: '',
+      sharedFolder: 'C:\\x', localSessionId: 'session-w', workspaceId: 'ws-2', sessions: ['session-w'],
+      quotaOk: true, relay: false, isOwner: false, ownerId: 'm-owner', approved: false, kicked: false,
+      pending: [], peers: [], members: [{ id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' }],
+    },
+    {
+      roomId: 'KICKEDAB12', name: '', hasPassword: false, password: '',
+      sharedFolder: 'C:\\y', localSessionId: 'session-k', workspaceId: 'ws-3', sessions: [],
+      quotaOk: true, relay: true, isOwner: false, ownerId: 'm-owner', approved: false, kicked: true,
+      pending: [], peers: [], members: [],
+    },
+  ],
+}
+try {
+  const text = renderPanel([fakeState])
+  check('RoomCard renders owner room id + password', text.includes('KXANSWSAQ4') && text.includes('密码：zm@4Km4Fr+%w^D'), text.slice(0, 300))
+  check('RoomCard renders pending approval area', text.includes('加入申请（待审批）') && text.includes('PeerName'), text.slice(0, 500))
+  check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
+  check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
+  check('RoomCard renders 复制房间信息 + 复制邀请串 buttons', text.includes('复制房间信息') && text.includes('复制邀请串'), text.slice(0, 500))
+  check('RoomCard renders conv rows + 主对话 chip', text.includes('主对话') && text.includes('新建对话'), text.slice(0, 500))
+} catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
+
+console.log(`RESULT: ${ok}/${total}`)
+process.exit(ok === total ? 0 : 1)
+
+
+

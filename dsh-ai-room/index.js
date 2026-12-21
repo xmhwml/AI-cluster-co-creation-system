@@ -1,0 +1,481 @@
+/**
+ * ai-room: share one conversation across machines.
+ * Same room id (+ optional password) joins both sides; each side's AI runs on its own
+ * host with its own credentials; the room folder (transcript + files) replicates over
+ * the room link. Direct links (LAN/Tailscale) plus an optional encrypted public relay.
+ * Host half; the panel UI lives in client.js.
+ * @module @local/dsh-ai-room
+ */
+
+import nodeFs from 'node:fs'
+import { RoomHub } from './lib/room-core.js'
+import { SessionBridge } from './lib/session-bridge.js'
+import { FileSync } from './lib/file-sync.js'
+import { RouteServer } from './lib/transport-server.js'
+import { Dialer } from './lib/transport-client.js'
+import { Relay } from './lib/relay.js'
+import { roomManageTool, peerFilesTool } from './lib/tools.js'
+import { deriveRoomKey, passwordStrengthError, generateStrongPassword } from './lib/crypto.js'
+import { path as nodePath, uid, strongRoomId, roomIdStrengthError } from './lib/util.js'
+
+/** Service keys this plugin needs; inactive when any is absent. */
+export const inject = ['webServer', 'sessionController', 'tools', 'systemPrompt', 'timer', 'workspaceRegistry']
+
+/** Loader row config; validated loosely here so no schemasty import is needed. */
+function normalizeConfig(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {}
+  const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : d)
+  const strArr = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim() !== '').map(x => x.trim()) : null)
+  return {
+    roomsRoot: typeof c.roomsRoot === 'string' && c.roomsRoot.trim() !== ''
+      ? c.roomsRoot.trim()
+      : nodePath.join(process.env.USERPROFILE || process.env.HOME || '.', 'ai-rooms'),
+    fallbackForPeer: c.fallbackForPeer === true,
+    maxFileMB: num(c.maxFileMB, 64),
+    chunkKB: num(c.chunkKB, 512),
+    defaultPeers: Array.isArray(c.defaultPeers) ? c.defaultPeers.filter(p => p && typeof p.origin === 'string' && typeof p.roomId === 'string') : [],
+    relayHost: typeof c.relayHost === 'string' && c.relayHost.trim() !== '' ? c.relayHost.trim() : 'broker.emqx.io',
+    relayPort: num(c.relayPort, 1883),
+    relayDisabled: c.relayDisabled === true,
+    peerReadRoots: strArr(c.peerReadRoots),
+  }
+}
+
+/** Sample the DeepSeek wallet balance through the optional account service; null when unavailable. */
+async function sampleQuota(ctx) {
+  const account = ctx.get('deepseekAccount')
+  if (!account) return null
+  try {
+    const client = { version: '0.3.0-rc.3', locale: 'zh-CN', timezoneOffsetSeconds: -480 }
+    const balance = await account.getBalance(client)
+    if (!balance || balance.status !== 'ready') return null
+    const main = balance.value?.[0]
+    if (!main) return null
+    return `${main.balance} ${main.currency}`
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Wire the room hub, session bridge, file sync, HTTP routes, dialer, relay, tools, and timers.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - host context owning every registration.
+ * @param {Record<string, unknown>} rawConfig - loader row config.
+ */
+export async function apply(ctx, rawConfig) {
+  const config = normalizeConfig(rawConfig)
+  /** Give every resource to the context the moment it exists, so a mid-apply failure cannot leak it. */
+  const own = disposer => { ctx.effect(() => disposer) }
+
+  const hub = new RoomHub(ctx, config)
+  await hub.load()
+
+  const filesync = new FileSync(ctx, hub, config)
+  const server = new RouteServer(ctx, { hub, filesync }, config)
+  own(server.start())
+
+  const relay = new Relay(ctx, hub, config)
+  if (!config.relayDisabled) { relay.start(); own(() => relay.dispose()) }
+
+  const dialer = new Dialer(ctx, { hub, filesync }, config)
+  own(() => dialer.dispose())
+  await dialer.resumeFromConfig()
+
+  // One broadcast path: SSE clients dialed into us + links we dialed out + the relay.
+  const sendRemote = (room, stored) => {
+    server.pushToClients(room, stored)
+    dialer.sendRemote(room, stored)
+    if (!config.relayDisabled) relay.broadcast(room, stored)
+  }
+  const bridge = new SessionBridge(ctx, hub, config, sendRemote)
+  // The server was built before the bridge existed; hand it over now (msg 路由需要).
+  server.bridge = bridge
+  filesync.announce = (room, msg) => bridge.sendOutbound(room, { from: { id: 'system', name: hub.machine, kind: 'system', side: 'local' }, ...msg })
+  bridge.onFiles = (room, msg) => { filesync.onRemoteFiles(room, msg).catch(error => hub.log.warn('ai-room filesync failed', error?.message || error)) }
+
+  // UI 动作（/ai-room-ui/* 与 room_manage 工具共用）。
+  /** 保证房间专属工作区存在（左侧栏分组），并关联主对话；返回 workspaceId。 */
+  const ensureWorkspace = async room => {
+    if (room.workspaceId) {
+      const existing = ctx.workspaceRegistry.get(room.workspaceId)
+      if (existing) {
+        if (room.sessionId) { try { await existing.attachSession(room.sessionId) } catch { /* cwd 不匹配的会话不强行挪 */ } }
+        return room.workspaceId
+      }
+    }
+    const workspace = await ctx.workspaceRegistry.create(room.folder, `灵犀 ${room.id}`)
+    room.workspaceId = workspace.id
+    try {
+      if (workspace.title !== `灵犀 ${room.id}` && /^(AI 房间 |汇智空间 |room-)/.test(workspace.title)) await workspace.setTitle(`灵犀 ${room.id}`)
+    } catch { /* 标题只是展示 */ }
+    if (room.sessionId) { try { await workspace.attachSession(room.sessionId) } catch { /* header cwd 不匹配时不强挂 */ } }
+    hub.save()
+    return room.workspaceId
+  }
+  /** 把房间绑定到一个（新或已有）会话；已有会话会把工作目录切到共享文件夹。 */
+  const bindSession = async (room, sessionId) => {
+    if (room.kicked) throw new Error('已被房主移出房间')
+    if (room.ownerId && room.ownerId !== hub.memberId && !room.approved) throw new Error('等待房主同意加入后才能载入对话')
+    await ensureWorkspace(room)
+    bridge.disposeRoom(room.id)
+    room.sessionId = sessionId
+    hub.save()
+    await bridge.bindRoom(room)
+    if (sessionId) {
+      const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+      if (workspace) { try { await workspace.attachSession(sessionId) } catch { /* cwd 不匹配就留在原工作区也可用 */ } }
+      const workingDirectory = ctx.get('workingDirectory')
+      if (workingDirectory) {
+        try {
+          const resolved = await ctx.sessionController.resolveAgent(sessionId)
+          if (resolved?.agent) await workingDirectory.set(resolved.agent, room.folder)
+        } catch (error) { hub.log.warn('ai-room cwd switch failed', error?.message || error) }
+      }
+    }
+    bridge.sendState(room)
+    return room
+  }
+  /** 房主或组员：把房间此前的对话记录载入本机主对话（AI 获得上下文）。 */
+  const loadRoomHistory = async room => {
+    const result = await bridge.loadRoomHistory(room)
+    bridge.sendState(room)
+    return { room, ...result }
+  }
+  /** 在房间工作区里新建一个对话，并设为接收房间消息的主对话。 */
+  const createRoomSession = async room => {
+    await ensureWorkspace(room)
+    const created = await ctx.sessionController.create({ workspaceId: room.workspaceId })
+    const sessionId = created.sessionId
+    try {
+      const workspace = ctx.workspaceRegistry.get(room.workspaceId)
+      const n = (workspace?.sessionIds.length || 0) + 1
+      await ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id} · 对话${n}` })
+    } catch { /* 标题只是展示 */ }
+    room.sessionId = sessionId
+    hub.save()
+    await bridge.syncRoomSessions(room)
+    bridge.autoLoadHistory(room)
+    bridge.sendState(room)
+    return { room, sessionId }
+  }
+  /** 把房间工作区里的某个对话设为接收房间消息的主对话。 */
+  const setPrimarySession = async (room, sessionId) => {
+    try { await ctx.sessionController.state({ sessionId }, AbortSignal.timeout(10000)) } catch { throw new Error('会话不存在') }
+    room.sessionId = sessionId
+    hub.save()
+    await bridge.syncRoomSessions(room)
+    bridge.autoLoadHistory(room)
+    bridge.sendState(room)
+    return room
+  }
+  const joinCommon = async room => {
+    if (!config.relayDisabled) relay.joinRoom(room)
+    await ensureWorkspace(room)
+    await bridge.bindRoom(room)
+    bridge.sendState(room)
+    return room
+  }
+  /** 清理已退出房间遗留的工作区/会话/文件夹（房间已不在 rooms.json 里）。 */
+  const cleanupOrphanWorkspaces = async () => {
+    try {
+      const rootResolved = nodePath.resolve(config.roomsRoot)
+      for (const ws of ctx.workspaceRegistry.list()) {
+        const p = nodePath.resolve(ws.path)
+        if (!p.startsWith(rootResolved)) continue
+        // 用文件夹名反推房号：房间还挂在 hub 上就绝不是孤儿，直接跳过（不做路径字符串比对）。
+        const m = /[\\/]room-([0-9A-Za-z_-]+)$/.exec(p)
+        if (!m || hub.getRoom(m[1])) continue
+        // 保守：任何一个会话归档失败，就整个跳过，绝不误删仍被使用的工作区。
+        let allArchived = true
+        for (const sid of [...ws.sessionIds]) {
+          try { await ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }) } catch (error) {
+            allArchived = false
+            hub.log.warn('ai-room orphan cleanup: archive failed, keep workspace', ws.id, sid, error?.message || error)
+            break
+          }
+        }
+        if (!allArchived) continue
+        try { await ctx.workspaceRegistry.delete(ws.id) } catch (error) { hub.log.warn('ai-room orphan cleanup: delete failed', ws.id, error?.message || error) }
+        try { nodeFs.rmSync(p, { recursive: true, force: true }) } catch (error) { hub.log.warn('ai-room orphan cleanup: folder remove failed', p, error?.message || error) }
+      }
+    } catch (error) { hub.log.warn('ai-room orphan cleanup failed', error?.message || error) }
+  }
+  const ownerFrom = () => ({ id: hub.memberId, name: hub.machine, kind: 'owner', side: 'local' })
+  server.actions = {
+    createRoom: ({ roomId, password, name }) => {
+      const pwError = passwordStrengthError(password || '')
+      if (pwError) throw new Error(pwError)
+      const idError = roomIdStrengthError(roomId || '')
+      if (idError) throw new Error(idError)
+      return joinCommon(hub.createRoom(roomId || undefined, name || '', password || ''))
+    },
+    joinRoom: async ({ roomId, password, origin, key, name }) => {
+      let room
+      if (origin && key) {
+        room = await dialer.join({ roomId, origin, key, name: name || '' })
+      } else {
+        const derived = deriveRoomKey(roomId, password || '').toString('hex')
+        room = hub.adoptRoom(roomId, derived, null, name || '', password || '')
+      }
+      if (!config.relayDisabled) relay.joinRoom(room)
+      await ensureWorkspace(room)
+      await bridge.bindRoom(room)
+      if (room.approved) bridge.sendState(room)
+      else bridge.sendJoinRequest(room) // 等待房主批准
+      return room
+    },
+    bindSession,
+    loadRoomHistory,
+    createRoomSession,
+    setPrimarySession,
+    approveMember: (room, memberId) => {
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以审批加入申请')
+      const pending = room.pendingMembers.get(memberId)
+      if (!pending) {
+        if (room.approvedMembers.has(memberId)) return room
+        throw new Error('该成员不在待审批列表中')
+      }
+      room.pendingMembers.delete(memberId)
+      room.approvedMembers.add(memberId)
+      room.members.set(memberId, { id: memberId, name: pending.name || memberId, machine: pending.machine || pending.name || '', kind: 'owner', side: 'remote', lastSeen: Date.now() })
+      hub.save()
+      bridge.sendControl(room, { id: uid('appr-'), ts: Date.now(), from: ownerFrom(), kind: 'join-approved', memberId })
+      bridge.sendControl(room, { id: uid('mem-'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'join', member: { id: memberId, name: pending.name || memberId, machine: pending.machine || '', kind: 'owner', side: 'remote' } })
+      bridge.systemNote(room, `已同意 ${pending.name || memberId} 加入房间。`)
+      return room
+    },
+    rejectMember: (room, memberId) => {
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以处理加入申请')
+      const pending = room.pendingMembers.get(memberId)
+      room.pendingMembers.delete(memberId)
+      hub.save()
+      bridge.sendControl(room, { id: uid('rej-'), ts: Date.now(), from: ownerFrom(), kind: 'join-rejected', memberId })
+      bridge.systemNote(room, `已拒绝 ${pending?.name || memberId} 的加入申请。`)
+      return room
+    },
+    kickMember: (room, memberId) => {
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以移除成员')
+      const member = room.members.get(memberId)
+      if (!room.approvedMembers.has(memberId) && !member) throw new Error('成员不存在')
+      room.approvedMembers.delete(memberId)
+      room.members.delete(memberId)
+      room.pendingMembers.delete(memberId)
+      hub.save()
+      bridge.sendControl(room, { id: uid('kick-'), ts: Date.now(), from: ownerFrom(), kind: 'join-kicked', memberId })
+      bridge.sendControl(room, { id: uid('mem-'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'leave', member: { id: memberId, name: member?.name || memberId } })
+      bridge.systemNote(room, `已将 ${member?.name || memberId} 移出房间。`)
+      return room
+    },
+    leaveRoom: async roomId => {
+      const room = hub.getRoom(roomId)
+      if (room) relay.leaveRoom(room)
+      bridge.disposeRoom(roomId)
+      const left = hub.leaveRoom(roomId)
+      await cleanupOrphanWorkspaces()
+      return left
+    },
+    setToggle: (room, key, value) => {
+      const toggles = room.setToggle(key, value, config, hub.memberId)
+      bridge.sendState(room)
+      return toggles
+    },
+  }
+
+  // 对等文件读取（走中继定向请求）。
+  relay.handlers = {
+    onRemoteMsg: (room, msg, senderId) => bridge.admitInbound(room, msg, senderId),
+    onMemberState: () => {},
+    onPeerRequest: async (room, fromMemberId, inner, reply) => {
+      if (!bridge.isSenderAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
+      const res = await import('./lib/peer-files.js').then(m => m.handlePeerRequest(room, config, hub.memberId, inner.req))
+      reply(res)
+      const member = room.members.get(fromMemberId)
+      bridge.systemNote(room, `对方 AI ${member?.name || fromMemberId} 请求了本机${inner.req?.mode === 'list' ? '目录列表' : '文件'}：${inner.req?.path || '(根)'} → ${res.ok ? '已提供（可读范围内）' : '已拒绝'}`)
+    },
+  }
+
+  // V3 一次性迁移：清理早期实验房间的工作区与会话，只保留最终房间（666666），并为其设置强密码。
+  const migrationFlag = nodePath.join(config.roomsRoot, '.v3-migration')
+  if (!nodeFs.existsSync(migrationFlag)) {
+    try {
+      const keepId = '666666'
+      const rootResolved = nodePath.resolve(config.roomsRoot)
+      for (const ws of ctx.workspaceRegistry.list()) {
+        const roomMatch = /^room-([0-9A-Za-z]+)$/.exec(nodePath.basename(ws.path))
+        if (!roomMatch || !nodePath.resolve(ws.path).startsWith(rootResolved)) continue
+        if (roomMatch[1] === keepId) {
+          if (ws.title !== `灵犀 ${keepId}`) { try { await ws.setTitle(`灵犀 ${keepId}`) } catch { /* best effort */ } }
+          let n = 0
+          for (const sid of ws.sessionIds) {
+            n += 1
+            try { await ctx.sessionController.rename({ sessionId: sid, title: n === 1 ? `灵犀 ${keepId}` : `灵犀 ${keepId} · 对话${n}` }) } catch { /* best effort */ }
+          }
+          continue
+        }
+        for (const sid of ws.sessionIds) { try { await ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }) } catch { /* best effort */ } }
+        try { await ctx.workspaceRegistry.delete(ws.id) } catch { /* best effort */ }
+      }
+      for (const room of hub.listRooms()) {
+        if (room.id === keepId) continue
+        if (room.workspaceId) { try { await ctx.workspaceRegistry.delete(room.workspaceId) } catch { /* best effort */ } }
+        try { bridge.disposeRoom(room.id); relay.leaveRoom(room); hub.leaveRoom(room.id) } catch { /* best effort */ }
+        try { nodeFs.rmSync(room.folder, { recursive: true, force: true }) } catch { /* best effort */ }
+      }
+      // 清理残留的实验房间文件夹（不在 rooms.json 里的旧目录）
+      try {
+        for (const name of nodeFs.readdirSync(config.roomsRoot)) {
+          const m = /^room-([0-9A-Za-z]+)$/.exec(name)
+          if (m && m[1] !== keepId) nodeFs.rmSync(nodePath.join(config.roomsRoot, name), { recursive: true, force: true })
+        }
+      } catch { /* best effort */ }
+      const kept = hub.getRoom(keepId)
+      if (kept) {
+        kept.ownerId = hub.memberId
+        kept.approvedMembers.clear()
+        kept.approvedMembers.add(hub.memberId)
+        kept.approved = true
+        kept.kicked = false
+        kept.pendingMembers.clear()
+        if (!kept.password) {
+          const pw = generateStrongPassword(14)
+          kept.password = pw
+          kept.key = deriveRoomKey(kept.id, pw).toString('hex')
+          delete kept._keyBytes
+        }
+        hub.save()
+      }
+      nodeFs.writeFileSync(migrationFlag, new Date().toISOString())
+    } catch (error) { hub.log.warn('ai-room v3 migration failed', error?.message || error) }
+  }
+
+  // V3 收尾：最终房间（666666）只保留一个干净的主对话（删去实验对话与测试记录）。
+  const finalRoomFlag = nodePath.join(config.roomsRoot, '.v3-final-room')
+  if (!nodeFs.existsSync(finalRoomFlag)) {
+    try {
+      const room = hub.getRoom('666666')
+      if (room) {
+        await ensureWorkspace(room)
+        const workspace = ctx.workspaceRegistry.get(room.workspaceId)
+        const oldIds = workspace ? [...workspace.sessionIds] : []
+        const created = await ctx.sessionController.create({ workspaceId: room.workspaceId })
+        const newId = created.sessionId
+        try { await ctx.sessionController.rename({ sessionId: newId, title: `灵犀 ${room.id}` }) } catch { /* best effort */ }
+        for (const sid of oldIds) {
+          try { await workspace?.detachSession(sid) } catch { /* best effort */ }
+          try { await ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }) } catch { /* best effort */ }
+        }
+        room.sessionId = newId
+        room.ring = []
+        room.seen.clear()
+        hub.save()
+        try { nodeFs.writeFileSync(nodePath.join(room.folder, 'room-log.jsonl'), '') } catch { /* best effort */ }
+        try { nodeFs.writeFileSync(nodePath.join(room.folder, 'transcript.md'), `# 灵犀 ${room.id}\n\n创建于 ${new Date().toISOString()}，本文件与 room-log.jsonl 由 ai-room 插件维护并随房间文件夹同步。\n\n`) } catch { /* best effort */ }
+        bridge.disposeRoom(room.id)
+      }
+      nodeFs.writeFileSync(finalRoomFlag, new Date().toISOString())
+    } catch (error) { hub.log.warn('ai-room v3 final-room migration failed', error?.message || error) }
+  }
+
+  // V4：把遗留的短/弱房号房间换成强房号（只影响本机保留的最终房间）。
+  const strongRoomFlag = nodePath.join(config.roomsRoot, '.v4-room-id')
+  if (!nodeFs.existsSync(strongRoomFlag)) {
+    try {
+      const weak = hub.listRooms().filter(r => roomIdStrengthError(r.id) !== null)
+      for (const old of weak) {
+        const password = old.password || ''
+        try { bridge.disposeRoom(old.id); relay.leaveRoom(old); hub.leaveRoom(old.id) } catch { /* best effort */ }
+        try {
+          if (old.workspaceId) {
+            const ws = ctx.workspaceRegistry.get(old.workspaceId)
+            if (ws) {
+              for (const sid of [...ws.sessionIds]) {
+                try { await ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }) } catch { /* best effort */ }
+                try { await ws.detachSession(sid) } catch { /* best effort */ }
+              }
+            }
+            await ctx.workspaceRegistry.delete(old.workspaceId)
+          }
+        } catch { /* best effort */ }
+        try { nodeFs.rmSync(old.folder, { recursive: true, force: true }) } catch { /* best effort */ }
+        const fresh = hub.createRoom(strongRoomId(), old.name || '', password)
+        await ensureWorkspace(fresh)
+        await bridge.bindRoom(fresh)
+        if (!config.relayDisabled) relay.joinRoom(fresh)
+        filesync.watchRoom(fresh).catch(() => {})
+        hub.log.info?.('ai-room v4: rehomed room', old.id, '->', fresh.id)
+      }
+      nodeFs.writeFileSync(strongRoomFlag, new Date().toISOString())
+    } catch (error) { hub.log.warn('ai-room v4 room-id migration failed', error?.message || error) }
+  }
+  // 清理已退出房间遗留的工作区/会话/文件夹
+  await cleanupOrphanWorkspaces()
+
+  // token 余量采样：每 60 秒 + 立即一次；有变化随成员状态广播。
+  const refreshQuota = async () => {
+    const next = await sampleQuota(ctx)
+    const changed = (hub.selfQuota ?? null) !== (next ?? null)
+    hub.selfQuota = next
+    if (changed) bridge.broadcastStateAll()
+  }
+  refreshQuota().catch(() => {})
+  const quotaTimer = ctx.timer.interval(() => { refreshQuota().catch(() => {}) }, 60000)
+  const stateTimer = ctx.timer.interval(() => { try { bridge.broadcastStateAll() } catch { /* closing */ } }, 30000)
+  // 每 5 秒扫描一次房间工作区：发现用户在房间工作区里新建的对话并开始跟进广播。
+  const scanTimer = ctx.timer.interval(() => { try { bridge.syncAllRooms() } catch { /* closing */ } }, 5000)
+  // 未获批准的房间：每 5 秒重发一次加入申请（等待房主同意）。
+  const joinTimer = ctx.timer.interval(() => {
+    for (const room of hub.listRooms()) {
+      try { bridge.sendJoinRequest(room) } catch { /* closing */ }
+      try { bridge.retryHistoryRequest(room) } catch { /* closing */ }
+    }
+  }, 5000)
+  own(() => { quotaTimer(); stateTimer(); scanTimer(); joinTimer() })
+
+  own(ctx.tools.register(roomManageTool({
+    hub, bridge, dialer, relay, config, server,
+    actions: server.actions,
+    origin: () => { try { return ctx.webServer.getOrigin() } catch { return '' } },
+    machine: hub.machine,
+  })))
+  own(ctx.tools.register(peerFilesTool({
+    hub, bridge, relay, config, machine: hub.machine,
+  })))
+
+  // Runtime context line for agents whose Session is a room session.
+  const disposeContext = ctx.systemPrompt.context({
+    name: 'ai-room:current',
+    order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + 1,
+    required: false,
+    interpolate: false,
+    text: ({ agent }) => {
+      const room = agent ? hub.roomOfSession(agent.id) : undefined
+      if (!room) return ''
+      const peers = [...room.members.values()].filter(m => m.side !== 'local')
+      const names = peers.map(m => `${m.name}(${m.kind === 'ai' ? 'AI' : 'user'})`).join(', ') || 'no peers connected'
+      return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}). ` +
+        `Room members besides this machine: ${names}. Requests from peer users arrive as 【房间】 texts — answering them is your job and the reply is seen by the whole room. ` +
+        `Outputs from peer AIs also arrive as 【房间】 texts for your awareness only: react locally if needed, but do not expect the reply to reach the room. ` +
+        `Files you create land in the shared folder. ` +
+        `Use room_peer_files to list or read a peer's allowed files.`
+    },
+  })
+  own(disposeContext)
+
+  hub.onRoomOpened(room => {
+    filesync.watchRoom(room).catch(error => hub.log.error('ai-room watch failed', error))
+    if (!config.relayDisabled) relay.joinRoom(room)
+  })
+  for (const room of hub.listRooms()) {
+    filesync.watchRoom(room).catch(error => hub.log.error('ai-room watch failed', error))
+    if (!config.relayDisabled) relay.joinRoom(room)
+    ensureWorkspace(room)
+      .then(() => bridge.bindRoom(room))
+      .catch(error => hub.log.error('ai-room rebind failed', error))
+  }
+
+  ctx.effect(() => () => {
+    bridge.dispose()
+    filesync.dispose()
+    hub.dispose()
+  })
+}

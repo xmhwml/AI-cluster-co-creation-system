@@ -1,0 +1,381 @@
+/** 灵犀（ai-room）面板：侧栏图标 + 主面板。建房/加入/成员与token余量/双开关/对话管理（房间对话默认自动载入）。 */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-ai-room',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    const PANEL_ID = 'ai-room'
+    const API = '/ai-room-ui'
+    const BRAND = '灵犀'
+    const SUBTITLE = '多机 AI 协作 · 心有灵犀 · 共用对话与文件'
+    const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
+    const BORDER = 'var(--dsw-alias-color-border-secondary, #e3e3ea)'
+    const TEXT = 'var(--dsw-alias-color-text-primary, inherit)'
+
+    async function api(pathname, body) {
+      const response = await fetch(API + pathname, body === undefined
+        ? { headers: { accept: 'application/json' } }
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      const value = await response.json().catch(() => ({}))
+      if (!response.ok || value.ok === false) throw new Error(value.error || ('HTTP ' + response.status))
+      return value
+    }
+
+    /** 面板内生成强密码（字母+数字+符号，14 位）。 */
+    function genStrongPassword(length = 14) {
+      const lower = 'abcdefghijkmnpqrstuvwxyz', upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ', digits = '23456789', symbols = '!@#$%^&*-_=+'
+      const all = lower + upper + digits + symbols
+      const rnd = () => {
+        if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+          const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296
+        }
+        return Math.random()
+      }
+      const pick = s => s[Math.floor(rnd() * s.length)]
+      const chars = [pick(lower), pick(upper), pick(digits), pick(symbols)]
+      for (let i = chars.length; i < length; i += 1) chars.push(pick(all))
+      for (let i = chars.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); const t = chars[i]; chars[i] = chars[j]; chars[j] = t }
+      return chars.join('')
+    }
+
+    function RoomIcon({ size }) {
+      return h('svg', {
+        width: size || 20, height: size || 20, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true,
+      }, [
+        h('path', { d: 'M4 21V8l8-5 8 5v13' }),
+        h('path', { d: 'M9 21v-6h6v6' }),
+        h('circle', { cx: 12, cy: 9.5, r: 1.4 }),
+      ])
+    }
+
+    function SparkIcon() {
+      return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, [
+        h('path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }),
+        h('path', { d: 'M19 15l.9 2.6L22.5 18.5l-2.6.9L19 22l-.9-2.6L15.5 18.5l2.6-.9z' }),
+      ])
+    }
+
+    const pageStyle = { padding: '20px 22px 36px', width: '100%', fontFamily: 'inherit', color: TEXT, height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', minHeight: 0 }
+    const heroStyle = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', borderRadius: 16, background: 'linear-gradient(135deg, rgba(91,124,250,.16), rgba(139,92,246,.10) 55%, rgba(56,189,248,.10))', border: '1px solid ' + BORDER }
+    const heroIconStyle = { width: 42, height: 42, borderRadius: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #6b8afd, #8b5cf6)', color: '#fff', boxShadow: '0 4px 12px rgba(91,124,250,.35)', flexShrink: 0 }
+    const titleStyle = { fontSize: 19, fontWeight: 700, letterSpacing: 2 }
+    const subtitleStyle = { fontSize: 12, opacity: 0.65, marginTop: 3 }
+    const sectionStyle = { border: '1px solid ' + BORDER, borderRadius: 14, padding: '14px 16px', marginTop: 14, background: 'var(--dsw-alias-color-bg-secondary, transparent)' }
+    const roomSectionStyle = { ...sectionStyle, marginTop: 16 }
+    const sectionTitleStyle = { fontWeight: 700, fontSize: 13, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }
+    const rowStyle = { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }
+    const labelStyle = { fontSize: 13 }
+    const hintStyle = { fontSize: 12, opacity: 0.62 }
+    const errorStyle = { background: 'rgba(211,47,47,.10)', color: '#d33', borderRadius: 10, padding: '8px 12px', fontSize: 12, marginTop: 10, border: '1px solid rgba(211,47,47,.25)' }
+    const cardStyle = { border: '1px solid ' + BORDER, borderRadius: 16, padding: '14px 16px', marginTop: 16, background: 'var(--dsw-alias-color-bg-secondary, transparent)', boxShadow: '0 1px 2px rgba(0,0,0,.04)' }
+    const memberStyle = { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }
+    const dotStyle = { width: 8, height: 8, borderRadius: '50%', flexShrink: 0 }
+    const chipStyle = { fontSize: 11, borderRadius: 7, padding: '2px 8px', whiteSpace: 'nowrap', border: '1px solid ' + BORDER, opacity: 0.9 }
+    const chipAccentStyle = { ...chipStyle, borderColor: ACCENT, color: ACCENT, opacity: 1 }
+    const chipWarnStyle = { ...chipStyle, borderColor: '#d97706', color: '#b45309', opacity: 1 }
+    const inputBase = { flex: 1, minWidth: 0, padding: '8px 11px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', fontSize: 13, outline: 'none' }
+    const ghostButton = { padding: '6px 12px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }
+    const smallButton = { ...ghostButton, padding: '3px 9px', fontSize: 12, borderRadius: 7 }
+    const primaryButton = { padding: '9px 0', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #5b7cfa, #8b5cf6)', color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, width: '100%', marginTop: 4, letterSpacing: 0.5, boxShadow: '0 2px 8px rgba(91,124,250,.30)' }
+    const pickerItem = { display: 'flex', gap: 8, alignItems: 'center', width: '100%', textAlign: 'left', padding: '8px 10px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 12, marginBottom: 6 }
+    const convRowStyle = { display: 'flex', gap: 8, alignItems: 'center', padding: '5px 8px', borderRadius: 9, marginBottom: 3, background: 'rgba(91,124,250,.06)' }
+    const bannerWarnStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(245,158,11,.12)', color: '#b45309', border: '1px solid rgba(245,158,11,.30)' }
+    const bannerDangerStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(211,47,47,.10)', color: '#d33', border: '1px solid rgba(211,47,47,.25)' }
+    const pendingBoxStyle = { marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.30)' }
+    const linkPathStyle = { fontSize: 12, opacity: 0.6, wordBreak: 'break-all', lineHeight: 1.5 }
+
+    function Toggle({ label, checked, onChange, hint }) {
+      return h('label', { style: { ...rowStyle, marginBottom: 8, cursor: 'pointer' }, title: hint || '' },
+        h('span', { style: { flex: 1 } },
+          h('div', { style: labelStyle }, label),
+          hint ? h('div', { style: hintStyle }, hint) : null),
+        h('span', {
+          role: 'switch', 'aria-checked': checked, tabIndex: 0,
+          onClick: () => onChange(!checked),
+          onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange(!checked) } },
+          style: {
+            width: 36, height: 20, borderRadius: 10, cursor: 'pointer', flexShrink: 0,
+            background: checked ? 'linear-gradient(135deg, #5b7cfa, #8b5cf6)' : 'var(--dsw-alias-color-fill-tertiary, #c9c9d1)',
+            position: 'relative', transition: 'background .15s',
+          },
+        }, h('span', {
+          style: {
+            position: 'absolute', top: 2, left: checked ? 18 : 2, width: 16, height: 16,
+            borderRadius: '50%', background: '#fff', transition: 'left .15s', boxShadow: '0 1px 2px rgba(0,0,0,.25)',
+          },
+        })))
+    }
+
+    function MemberRow({ member, isOwner, busy, onKick, isSelf }) {
+      return h('div', { style: memberStyle },
+        h('span', { style: { ...dotStyle, background: member.side === 'local' ? '#34c77b' : '#5b7cfa' } }),
+        h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+          member.name + (member.side === 'local' ? '（本机）' : ''),
+          isSelf ? h('span', { style: chipAccentStyle }, '我') : null),
+        h('span', { style: hintStyle }, 'token ' + (member.quota || '未知')),
+        member.fallback ? h('span', { style: chipStyle }, '代答') : null,
+        member.allowPeerRead ? h('span', { style: chipWarnStyle }, '可读文件') : null,
+        isOwner && !isSelf
+          ? h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onKick(member.id) }, '移除')
+          : null)
+    }
+
+    function SessionPicker({ onPick, onClose }) {
+      const [sessions, setSessions] = React.useState(null)
+      const [error, setError] = React.useState('')
+      React.useEffect(() => {
+        api('/sessions').then(v => setSessions((v.sessions || []).filter(s => !s.blank))).catch(e => setError(e.message))
+      }, [])
+      return h('div', { style: { marginTop: 8, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER } },
+        h('div', { style: { ...labelStyle, fontWeight: 600, marginBottom: 8 } }, '把本机哪个已有对话载入房间？（将成为接收房间消息的主对话）'),
+        error ? h('div', { style: errorStyle }, error) : null,
+        sessions === null ? h('div', { style: hintStyle }, '加载中…') : null,
+        Array.isArray(sessions) && sessions.length === 0 ? h('div', { style: hintStyle }, '本机没有可载入的对话') : null,
+        Array.isArray(sessions) ? sessions.map(s => h('button', {
+          key: s.sessionId, style: pickerItem,
+          onClick: () => onPick(s.sessionId),
+        }, [
+          h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+            (s.title || '未命名对话') + ' · ' + (s.cwd ? s.cwd.split(/[\\/]/).pop() : '')),
+          h('span', { style: hintStyle }, new Date(s.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
+        ])) : null,
+        h('button', { style: { ...ghostButton, marginTop: 2 }, onClick: onClose }, '取消'))
+    }
+
+    function RoomCard({ room, memberId, busy, onToggle, onLeave, onOpen, onBind, onNewSession, onSetPrimary, onApprove, onReject, onKick, titles = {} }) {
+      const self = room.members.find(m => m.id === memberId)
+      const [picking, setPicking] = React.useState(false)
+      const [copied, setCopied] = React.useState('')
+      const convs = room.sessions && room.sessions.length ? room.sessions : (room.localSessionId ? [room.localSessionId] : [])
+      const convName = sid => titles[sid] || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
+      const pending = Array.isArray(room.pending) ? room.pending : []
+      const awaiting = !room.isOwner && room.approved === false && !room.kicked
+      const isOwner = room.isOwner === true
+      const copyInvite = () => {
+        api('/invite', { roomId: room.roomId }).then(v => navigator.clipboard.writeText(v.invite))
+          .then(() => { setCopied('已复制邀请串'); setTimeout(() => setCopied(''), 2000) })
+          .catch(() => setCopied('复制失败'))
+      }
+      const copyRoomInfo = () => {
+        const lines = ['【灵犀】邀请你加入我的房间', '房号：' + room.roomId]
+        if (room.password) lines.push('密码：' + room.password)
+        lines.push('在「灵犀」面板 → 加入房间，填房号' + (room.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
+        navigator.clipboard.writeText(lines.join('\n'))
+          .then(() => { setCopied('已复制房间信息'); setTimeout(() => setCopied(''), 2000) })
+          .catch(() => setCopied('复制失败'))
+      }
+      return h('div', { style: cardStyle },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: 0.5, marginRight: 2 } }, '房间 ' + room.roomId),
+          room.hasPassword ? h('span', { style: chipStyle, title: '设置了密码' }, '🔒 加密') : null,
+          isOwner ? h('span', { style: chipAccentStyle }, '房主') : null,
+          h('span', { style: chipStyle }, room.relay ? '公网中继' : '直连'),
+          h('span', { style: { flex: 1 } }),
+          h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
+        h('div', { style: { ...linkPathStyle, marginTop: 6 } }, '共享文件夹：' + room.sharedFolder),
+        h('div', { style: { ...linkPathStyle, marginTop: 4 } },
+          '房号：' + room.roomId + (room.password ? ' · 密码：' + room.password : ' · 无密码')),
+        awaiting ? h('div', { style: bannerWarnStyle }, '⏳ 已发送加入申请，等待房主同意…（房主在面板里点「同意」后即可参与）') : null,
+        room.kicked ? h('div', { style: bannerDangerStyle }, '⛔ 已被房主移出/拒绝加入，无法参与此房间。') : null,
+
+        h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '对话（房间工作区 · 可开多个对话）'),
+        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '新对话 / 新加入的成员会自动载入房间此前的对话记录（无需手动操作）'),
+        convs.length === 0 ? h('div', { style: hintStyle }, '还没有对话，点下方「＋ 新建对话」') : null,
+        ...convs.map(sid => h('div', { key: sid, style: convRowStyle },
+          h('span', { style: { ...dotStyle, background: sid === room.localSessionId ? '#34c77b' : '#9aa4b2' } }),
+          h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, convName(sid)),
+          sid === room.localSessionId ? h('span', { style: chipAccentStyle, title: '接收房间消息的对话' }, '主对话') : null,
+          sid !== room.localSessionId
+            ? h('button', { style: smallButton, disabled: busy, onClick: () => onSetPrimary(room.roomId, sid) }, '设为接收')
+            : null,
+          h('button', { style: smallButton, onClick: () => onOpen(sid) }, '打开'))),
+        h('div', { style: { ...rowStyle, marginTop: 6, marginBottom: 0, flexWrap: 'wrap' } },
+          h('button', { style: ghostButton, disabled: busy, onClick: () => onNewSession(room.roomId) }, '＋ 新建对话'),
+          h('button', { style: ghostButton, disabled: busy, onClick: () => setPicking(v => !v) }, picking ? '收起列表' : '载入已有对话…'),
+          h('button', { style: ghostButton, onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
+          h('button', { style: ghostButton, onClick: copyInvite }, '复制邀请串'),
+          copied ? h('span', { style: { ...hintStyle, color: '#2f7d4f' } }, copied) : null),
+        picking ? h(SessionPicker, {
+          onPick: sessionId => { setPicking(false); onBind(room.roomId, sessionId) },
+          onClose: () => setPicking(false),
+        }) : null,
+
+        isOwner && pending.length
+          ? h('div', { style: pendingBoxStyle },
+              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6, color: '#b45309' } }, '加入申请（待审批）· ' + pending.length),
+              ...pending.map(p => h('div', { key: p.id, style: { ...rowStyle, marginBottom: 6 } },
+                h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (p.name || p.id) + (p.machine ? ' · ' + p.machine : '')),
+                h('button', { style: { ...smallButton, background: 'linear-gradient(135deg, #5b7cfa, #8b5cf6)', color: '#fff', border: 'none' }, disabled: busy, onClick: () => onApprove(room.roomId, p.id) }, '同意'),
+                h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onReject(room.roomId, p.id) }, '拒绝'))))
+          : null,
+
+        h('div', { style: { ...sectionTitleStyle, marginTop: 14 } }, '成员 · ' + room.members.length),
+        ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) })),
+        h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '本机开关'),
+        h(Toggle, {
+          label: '承担对方 token', checked: self?.fallback === true,
+          hint: '对方 token 不足时，由本机 AI 代答（消耗本机额度，回复标注【代答】）',
+          onChange: v => onToggle(room.roomId, 'fallback', v),
+        }),
+        h(Toggle, {
+          label: '允许对方 AI 读取电脑文件', checked: self?.allowPeerRead === true,
+          hint: '开启后对方 AI 可列出/读取本机允许目录（默认仅房间共享文件夹）内的文件',
+          onChange: v => onToggle(room.roomId, 'allowPeerRead', v),
+        }))
+    }
+
+    function Panel() {
+      const [state, setState] = React.useState(null)
+      const [titles, setTitles] = React.useState({})
+      const [error, setError] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [newPassword, setNewPassword] = React.useState('')
+      const [joinId, setJoinId] = React.useState('')
+      const [joinPassword, setJoinPassword] = React.useState('')
+      const genRoomId = () => {
+        const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ'
+        const digits = '23456789'
+        const alphabet = letters + digits
+        const rnd = () => {
+          if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+            const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296
+          }
+          return Math.random()
+        }
+        for (;;) {
+          let out = ''
+          for (let i = 0; i < 10; i += 1) out += alphabet[Math.floor(rnd() * alphabet.length)]
+          if (/[A-Z]/.test(out) && /[0-9]/.test(out)) return out
+        }
+      }
+      const [nextRoomId, setNextRoomId] = React.useState(genRoomId)
+
+      const refresh = React.useCallback(() => {
+        Promise.all([
+          api('/state'),
+          api('/sessions').then(v => v.sessions || []).catch(() => []),
+        ]).then(([stateValue, sessions]) => {
+          setState(stateValue)
+          const map = {}
+          for (const s of sessions) map[s.sessionId] = s.title || ''
+          setTitles(map)
+          setError('')
+        }).catch(e => setError(e.message))
+      }, [])
+      React.useEffect(() => {
+        refresh()
+        const timer = setInterval(refresh, 5000)
+        return () => clearInterval(timer)
+      }, [refresh])
+
+      const run = fn => {
+        setBusy(true)
+        return Promise.resolve(fn()).then(v => { refresh(); return v }).catch(e => { setError(e.message); throw e }).finally(() => setBusy(false))
+      }
+      const runQuiet = fn => {
+        setBusy(true)
+        return Promise.resolve(fn()).then(refresh).catch(e => setError(e.message)).finally(() => setBusy(false))
+      }
+      const openSession = sessionId => {
+        if (!sessionId) return
+        try { ctx.uiWorkspace.openSession(sessionId) } catch (e) { setError('打开对话失败：' + (e?.message || e)) }
+      }
+      const rooms = state?.rooms || []
+      const ownedCount = rooms.filter(r => r.isOwner).length
+
+      return h('div', { style: pageStyle },
+        h('div', { style: heroStyle },
+          h('div', { style: heroIconStyle }, h(RoomIcon, { size: 22 })),
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { style: titleStyle }, BRAND),
+            h('div', { style: subtitleStyle }, SUBTITLE)),
+          rooms.length ? h('span', { style: chipAccentStyle }, rooms.length + ' 个房间') : null,
+          ownedCount ? h('span', { style: chipStyle, title: '我创建的（房主）' }, '房主 ' + ownedCount) : null),
+        error ? h('div', { style: errorStyle }, error) : null,
+        notice ? h('div', { style: { ...errorStyle, background: 'rgba(52,199,123,.12)', color: '#2f7d4f', borderColor: 'rgba(52,199,123,.35)' } }, notice) : null,
+
+        h('div', { style: sectionStyle },
+          h('div', { style: sectionTitleStyle }, '创建房间'),
+          h('div', { style: rowStyle },
+            h('input', { style: { ...inputBase, letterSpacing: 2, fontWeight: 600 }, value: nextRoomId, readOnly: true, title: '强房号：10 位字母数字混合，可点「换一个」重新生成' }),
+            h('button', { style: ghostButton, onClick: () => setNextRoomId(genRoomId()), title: '换一个强房号' }, '换一个')),
+          h('div', { style: { ...hintStyle, marginBottom: 8 } }, '房号已增强：10 位字母+数字混合（约 1 千万亿种组合），不易被猜到'),
+          h('div', { style: rowStyle },
+            h('input', { style: inputBase, placeholder: '密码（可选；≥8 位且含字母和数字）', value: newPassword, onChange: e => setNewPassword(e.target.value) }),
+            h('button', { style: ghostButton, onClick: () => setNewPassword(genStrongPassword()), title: '自动生成 14 位强密码' }, '生成强密码')),
+          h('button', {
+            style: primaryButton, disabled: busy,
+            onClick: () => run(async () => {
+              const v = await api('/create', { roomId: nextRoomId, password: newPassword })
+              setNewPassword('')
+              setNextRoomId(genRoomId())
+              const r = v.room || {}
+              if (r.roomId) {
+                const lines = ['【灵犀】邀请你加入我的房间', '房号：' + r.roomId]
+                if (r.password) lines.push('密码：' + r.password)
+                lines.push('在「灵犀」面板 → 加入房间，填房号' + (r.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
+                try {
+                  await navigator.clipboard.writeText(lines.join('\n'))
+                  setNotice('房间 ' + r.roomId + ' 已创建，房间信息（房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
+                } catch {
+                  setNotice('房间 ' + r.roomId + ' 已创建。复制房间信息失败，可在房间卡片里点「复制房间信息」。')
+                }
+                setTimeout(() => setNotice(''), 10000)
+              }
+              return v
+            }).catch(() => {}),
+          }, '创建房间（自动建工作区与主对话）')),
+
+        h('div', { style: sectionStyle },
+          h('div', { style: sectionTitleStyle }, '加入房间'),
+          h('div', { style: rowStyle },
+            h('input', { style: inputBase, placeholder: '房间号', value: joinId, onChange: e => setJoinId(e.target.value) }),
+            h('input', { style: inputBase, placeholder: '密码（可选）', value: joinPassword, onChange: e => setJoinPassword(e.target.value) })),
+          h('button', {
+            style: primaryButton, disabled: busy || joinId.trim() === '',
+            onClick: () => run(async () => {
+              const v = await api('/join', { roomId: joinId.trim(), password: joinPassword })
+              setJoinId(''); setJoinPassword('')
+              return v
+            }).catch(() => {}),
+          }, '发送加入申请（需房主同意）'),
+          h('div', { style: { ...hintStyle, marginTop: 6 } }, '加入后你的 AI 会自动载入房间此前的对话记录；也可以在房间卡片里「载入已有对话…」把你本机已有对话带进房间。')),
+
+        rooms.length
+          ? rooms.map(room => h(RoomCard, {
+              key: room.roomId, room, memberId: state.memberId, busy, titles,
+              onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
+              onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
+              onOpen: openSession,
+              onBind: (roomId, sessionId) => runQuiet(() => api('/bind', { roomId, sessionId })),
+              onNewSession: roomId => runQuiet(async () => {
+                const v = await api('/new-session', { roomId })
+                if (v.sessionId) openSession(v.sessionId)
+                return v
+              }),
+              onSetPrimary: (roomId, sessionId) => runQuiet(() => api('/set-primary', { roomId, sessionId })),
+              onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
+              onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
+              onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
+            }))
+          : h('div', { style: { ...hintStyle, marginTop: 16, textAlign: 'center', padding: '18px 0' } }, '还没有房间：创建一个，或输入对方给的房间号加入。'),
+        h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6 } }, h(SparkIcon), '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。'))
+    }
+
+    return {
+      inject: ['slots', 'uiWorkspace'],
+      apply(ctx) {
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: PANEL_ID, order: 25, label: BRAND,
+        }, RoomIcon))
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: PANEL_ID,
+        }, Panel))
+      },
+    }
+  },
+})

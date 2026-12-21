@@ -1,0 +1,183 @@
+/** 灵犀 MCP 服务器（stdio, JSON-RPC 2.0, 零依赖）：让任意支持 MCP 的 AI（Claude Desktop / Cursor / Cline / Cherry Studio 等）进房间协作——组员与房主（审批/踢人）全能力。
+ *
+ * Claude Desktop 配置示例（claude_desktop_config.json）：
+ * { "mcpServers": { "ai-room": { "command": "node", "args": ["D:\\插件\\dsh-ai-room\\standalone\\mcp-server.mjs"] } } }
+ *
+ * 环境变量：AI_ROOM_ROOT（房间根目录，默认 ~/ai-rooms-mcp）、AI_ROOM_NAME（本机显示名）、AI_ROOM_RELAY_HOST/PORT。
+ */
+
+import { createRuntime } from './room-runtime.mjs'
+
+const runtime = createRuntime({
+  root: process.env.AI_ROOM_ROOT,
+  memberName: process.env.AI_ROOM_NAME,
+  relayHost: process.env.AI_ROOM_RELAY_HOST,
+  relayPort: process.env.AI_ROOM_RELAY_PORT ? Number(process.env.AI_ROOM_RELAY_PORT) : undefined,
+})
+
+const toolDefs = [
+  { name: 'room_create', description: '创建灵犀房间（随机房号，可设强密码），与房间内其他电脑/其他 AI 共用对话与文件', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '可留空自动生成' }, password: { type: 'string' }, name: { type: 'string' } } } },
+  { name: 'room_join', description: '用房号+可选密码申请加入一个灵犀房间（跨网络，经加密中继；需房主同意）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, password: { type: 'string' }, name: { type: 'string', description: '本端显示名，默认机器名' } }, required: ['room_id'] } },
+  { name: 'room_status', description: '列出已加入的房间、成员、待审批申请（isOwner=true 时 pending 里是等待你审批的加入申请）、各端 AI 与 token 余量、开关状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'room_send', description: '向房间发一条消息（所有成员可见；词元工坊一侧的 AI 会像收到普通请求一样处理）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' } }, required: ['text'] } },
+  { name: 'room_messages', description: '读取房间里我上次之后的新消息（对话/文件事件/系统提示），轮询建议间隔 5-15 秒', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, since_seq: { type: 'number', description: '上次读到的 seq；省略则从当前最新开始' } } } },
+  { name: 'room_files_list', description: '列出房间共享文件夹（本机副本）的内容', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
+  { name: 'room_files_read', description: '读取房间共享文件夹（本机副本）里的一个文本文件（≤256KB）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
+  { name: 'room_peer_list', description: '请对方列出其允许读取的目录（对方需开启《允许对方AI读取电脑文件》）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
+  { name: 'room_peer_read', description: '读取对方电脑上允许范围内的一个文件（结果自动落到本机房间文件夹 .from/ 下）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true }, peer: { type: 'string' } }, required: ['path'] } },
+  { name: 'room_toggle', description: '切换本机开关：fallback（对方额度不足时本机代答）/ allowPeerRead（允许对方 AI 读取本机文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['fallback', 'allowPeerRead'] }, value: { type: 'boolean' } }, required: ['key', 'value'] } },
+  { name: 'room_approve', description: '（房主）同意某个加入申请；先用 room_status 查看 pending 里的申请者 id', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, member_id: { type: 'string', description: '待审批申请者的 id' } }, required: ['member_id'] } },
+  { name: 'room_reject', description: '（房主）拒绝某个加入申请', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
+  { name: 'room_kick', description: '（房主）把一个已加入的成员移出房间；被移除者的后续消息会被丢弃', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
+  { name: 'room_invite', description: '生成邀请串（同一局域网/Tailscale 内可直连，绕过中继）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
+  { name: 'room_leave', description: '退出一个房间（本机房间文件夹保留）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
+]
+
+function textResult(text, isError = false) {
+  return { content: [{ type: 'text', text: String(text) }], isError }
+}
+
+async function callTool(name, args = {}) {
+  switch (name) {
+    case 'room_create': {
+      const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
+      return textResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`)
+    }
+    case 'room_join': {
+      const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
+      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。`)
+    }
+    case 'room_status': {
+      const rooms = runtime.status()
+      if (rooms.length === 0) return textResult('尚未加入任何房间。用 room_create 或 room_join。')
+      return textResult(JSON.stringify(rooms, null, 2))
+    }
+    case 'room_send': {
+      const room = runtime.getRoom(args.room_id)
+      const stored = runtime.send(room?.id, String(args.text ?? ''))
+      return textResult(`已发送（seq=${stored?.seq}）。对方 AI 处理后用 room_messages 收回复。`)
+    }
+    case 'room_messages': {
+      const room = runtime.getRoom(args.room_id)
+      const since = Number(args.since_seq ?? room?.seq ?? 0)
+      const messages = runtime.messagesSince(room?.id, since)
+      const lines = messages.map(m => {
+        const who = `${m.from?.name || '?'}${m.from?.kind === 'ai' ? '(AI)' : ''}`
+        if (m.kind === 'file') return `[${m.seq}] 文件更新: ${(m.files || []).map(f => f.path).join(', ')}${(m.removed || []).length ? ' 删除: ' + m.removed.map(f => f.path).join(', ') : ''}`
+        if (m.kind === 'member') return `[${m.seq}] 成员${m.event === 'leave' ? '离开' : '加入'}: ${m.member?.name || ''}`
+        if (m.kind === 'quota') return `[${m.seq}] 额度状态: ${m.from?.name} → ${m.ok === false ? '不足' : '正常'}`
+        if (m.kind === 'state') return `[${m.seq}] (成员状态更新)`
+        return `[${m.seq}] ${who}: ${String(m.text ?? '').slice(0, 2000)}`
+      })
+      const nextSeq = runtime.currentSeq(room?.id)
+      return textResult((lines.length ? lines.join('\n') : '没有新消息') + `\n\n(当前最新 seq=${nextSeq}；下次把 since_seq 传这个值)`)
+    }
+    case 'room_files_list': {
+      const entries = runtime.listFiles(args.room_id, args.path || '')
+      return textResult(entries.map(e => (e.dir ? '[目录] ' : '') + e.name).join('\n') || '(空)')
+    }
+    case 'room_files_read': {
+      const value = runtime.readFile(args.room_id, String(args.path || ''))
+      if (value.tooLarge) return textResult(`文件过大（${value.size} 字节），无法直接读取`)
+      return textResult(value.content || '(空文件)')
+    }
+    case 'room_peer_list': {
+      const room = runtime.getRoom(args.room_id)
+      const target = pickPeer(room, args.peer)
+      const res = await runtime.peerRequest(room.id, target.id, { mode: 'list', path: String(args.path || '') })
+      return textResult(res?.ok ? `对方可读根目录：${JSON.stringify(res.roots)}` : `对方拒绝：${res?.error || '无响应'}`)
+    }
+    case 'room_peer_read': {
+      const room = runtime.getRoom(args.room_id)
+      const target = pickPeer(room, args.peer)
+      const req = { mode: 'read', path: String(args.path || '') }
+      const res = await runtime.peerRequest(room.id, target.id, req)
+      if (!res?.ok) return textResult(`对方拒绝：${res?.error || '无响应'}`)
+      const note = runtime.applyPeerResponse(room, target.name, req, res)
+      return textResult(note + '\n用 room_files_list / room_files_read 读取 .from/ 下的内容。')
+    }
+    case 'room_toggle': {
+      const toggles = runtime.toggle(args.room_id, args.key, args.value === true)
+      return textResult(`已更新：${JSON.stringify(toggles)}`)
+    }
+    case 'room_approve': {
+      const room = runtime.approve(args.room_id, String(args.member_id || '').trim())
+      return textResult(`已同意 ${args.member_id} 加入房间 ${room.id}，对方会收到批准，可以开始发言。`)
+    }
+    case 'room_reject': {
+      const room = runtime.reject(args.room_id, String(args.member_id || '').trim())
+      return textResult(`已拒绝 ${args.member_id} 的加入申请（房间 ${room.id}）。`)
+    }
+    case 'room_kick': {
+      const room = runtime.kick(args.room_id, String(args.member_id || '').trim())
+      return textResult(`已把 ${args.member_id} 移出房间 ${room.id}。`)
+    }
+    case 'room_invite': {
+      const invite = runtime.invite(args.room_id)
+      return textResult(`邀请串（仅限同一局域网/Tailscale 直连）：\n${invite}`)
+    }
+    case 'room_leave': {
+      const ok = runtime.leaveRoom(args.room_id)
+      return textResult(ok ? '已退出房间（本机房间文件夹保留）。' : '没有找到该房间。')
+    }
+    default:
+      return textResult(`未知工具 ${name}`, true)
+  }
+}
+
+function pickPeer(room, peerName) {
+  const remote = [...room.members.values()].filter(m => m.id !== runtime.memberId)
+  if (remote.length === 0) throw new Error('房间内暂无其他在线成员')
+  const peer = peerName ? remote.find(m => m.name === String(peerName)) : remote[0]
+  if (!peer) throw new Error(`找不到成员 ${peerName}；在线：${remote.map(m => m.name).join(', ')}`)
+  return peer
+}
+
+let buffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', chunk => {
+  buffer += chunk
+  let index
+  while ((index = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, index).trim()
+    buffer = buffer.slice(index + 1)
+    if (line) handleLine(line).catch(error => {
+      write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: ' + (error?.message || error) } })
+    })
+  }
+})
+process.stdin.on('end', () => { runtime.stop(); process.exit(0) })
+
+async function handleLine(line) {
+  let message
+  try { message = JSON.parse(line) } catch { return }
+  const { id, method, params } = message
+  if (method === 'initialize') {
+    write({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'lingxi-ai-room', version: '1.1.0' } } })
+    return
+  }
+  if (method === 'notifications/initialized' || String(method).startsWith('notifications/')) return
+  if (method === 'ping') { write({ jsonrpc: '2.0', id, result: {} }); return }
+  if (method === 'tools/list') {
+    write({ jsonrpc: '2.0', id, result: { tools: toolDefs } })
+    return
+  }
+  if (method === 'tools/call') {
+    try {
+      const result = await callTool(params?.name, params?.arguments || {})
+      write({ jsonrpc: '2.0', id, result })
+    } catch (error) {
+      write({ jsonrpc: '2.0', id, result: textResult('失败：' + (error?.message || error), true) })
+    }
+    return
+  }
+  if (id !== undefined) write({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } })
+}
+
+function write(message) {
+  process.stdout.write(JSON.stringify(message) + '\n')
+}
+
+process.on('SIGINT', () => { runtime.stop(); process.exit(0) })
+process.on('SIGTERM', () => { runtime.stop(); process.exit(0) })
+console.error('[convergence-ai-room] MCP server ready (stdio)')

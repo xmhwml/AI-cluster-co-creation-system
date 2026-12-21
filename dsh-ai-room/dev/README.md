@@ -1,0 +1,30 @@
+# 开发测试脚本（dev/）
+
+前提：Windows 词元工坊自带 Node（`ELECTRON_RUN_AS_NODE=1` 让 `词元工坊.exe` 当 node 跑），或任意 Node 18+：
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE = '1'
+& $env:DSH_NODE_EXECUTABLE 'D:\插件\dsh-ai-room\dev\<脚本>.mjs'
+```
+
+## 自动化测试（无需网络，全部通过）
+
+| 脚本 | 覆盖 | 最近结果 |
+|---|---|---|
+| `bridge-multi-session-test.mjs` | 多对话广播 / 仅主对话注入 / 新对话自动发现 / 防接龙 | 8/8 |
+| `history-test.mjs` | 自动载入房间历史 / 去重 / 指纹防回环 / 房主回发历史 | 10/10 |
+| `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→踢人 | 10/10 |
+| `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由 + 400/404 | 17/17 |
+| `client-smoke-test.mjs` | client.js Panel/RoomCard 渲染（最小 React stub） | 8/8 |
+| `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
+
+## 手动联调脚本
+
+- `mock-approve-peer.mjs <房号> <密码> <memberId> [join|after-kick]` — 模拟对端：发加入申请→等房主批准→发消息→验证 AI 回复；`after-kick` 验证被踢后消息被丢弃
+- `mock-relay-peer.mjs` / `mock-peer.mjs` — 早期中继/HTTP 链路模拟对端
+- `repro-apply.mjs` — 插件激活桩（不依赖真实宿主）
+
+## 备注
+
+- 重载插件后 MQTT 订阅需要几秒才就绪；此时对端用 QoS0 发的消息可能丢失，正式通道用 QoS1 重传。
+- 公网中继用 `broker.emqx.io:1883`（TCP）。
