@@ -82,7 +82,7 @@ const check = (label, cond, detail) => {
 }
 
 // 1) apply 注册槽位
-check('apply registers main + sidebar + conversation dock slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.input.dock'] === 'function', Object.keys(registered).join(','))
+check('apply registers main + sidebar + conversation frame slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.hero.frame'] === 'function', Object.keys(registered).join(','))
 
 // 2) 无房间时渲染
 try {
@@ -133,25 +133,25 @@ try {
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
-// 4) 左侧对话区 dock：当前会话属于某个房间时渲染房间聊天（用户靠右/AI 靠左/名字/同色）
+// 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
 try {
-  const dock = registered['conversation.input.dock']
+  const frame = registered['conversation.hero.frame']
   const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a' }
   const fakeMessages = [
     { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
   ]
-  beginHooks([fakeRoom, fakeMessages, 'm-me', false])
+  beginHooks(['session-a', fakeRoom, fakeMessages, 'm-me'])
   texts = []
-  walk(dock({ sessionId: 'session-a' }))
-  const dockText = texts.join(' ')
-  check('conversation dock renders room chat with user/AI names and system note', dockText.includes('灵犀 KXANSWSAQ4') && dockText.includes('你好房间') && dockText.includes('zcj') && dockText.includes('LAPTOP 的 AI') && dockText.includes('系统备注'), dockText.slice(0, 400))
-  beginHooks([null, [], 'm-me', false])
+  walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
+  const frameText = texts.join(' ')
+  check('room frame replaces conversation with colored room chat', frameText.includes('灵犀 KXANSWSAQ4') && frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]'), frameText.slice(0, 500))
+  beginHooks(['session-not-room', null, [], 'm-me'])
   texts = []
-  walk(dock({ sessionId: 'session-not-room' }))
-  check('conversation dock renders nothing outside room sessions', texts.length === 0, texts.join(' ').slice(0, 120))
-} catch (error) { check('conversation dock renders', false, error.stack || String(error)) }
+  walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
+  check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))
+} catch (error) { check('room frame renders', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)
 process.exit(ok === total ? 0 : 1)

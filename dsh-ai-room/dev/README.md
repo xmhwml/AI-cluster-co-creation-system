@@ -15,7 +15,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `history-test.mjs` | 自动载入房间历史 / 去重 / 指纹防回环 / 房主回发历史 | 10/10 |
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→踢人 | 10/10 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 messages/import-session）+ 400/404 | 20/20 |
-| `client-smoke-test.mjs` | client.js Panel/RoomCard + 对话区房间聊天 dock 渲染（最小 React stub） | 13/13 |
+| `client-smoke-test.mjs` | client.js Panel/RoomCard + 房间会话用彩色聊天顶替（conversation.hero.frame）渲染（最小 React stub） | 13/13 |
 | `behavior-fixes-test.mjs` | 回复不重复 / 对等读取仅限共享工作区 / 额度用尽暂停注入与恢复 / 载入对话 | 13/13 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
 

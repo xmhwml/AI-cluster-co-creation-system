@@ -89,9 +89,11 @@ window.__ModuleLoader__.load({
     }
 
     /** 房间聊天视图：用户气泡靠右 + 名字在右上角；AI 气泡靠左；同成员与其 AI 同色。 */
-    function RoomChat({ messages, memberId, embedded = false }) {
+    function RoomChat({ messages, memberId, embedded = false, fill = false }) {
       const list = Array.isArray(messages) ? messages : []
-      const listNode = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: embedded ? 240 : 320, overflowY: 'auto', paddingRight: 2 } },
+      const listNode = h('div', { style: fill
+        ? { display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }
+        : { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: embedded ? 240 : 320, overflowY: 'auto', paddingRight: 2 } },
         ...list.map(m => {
           const from = m.from || {}
           const time = m.ts ? new Date(m.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
@@ -107,7 +109,7 @@ window.__ModuleLoader__.load({
                 (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
               h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, collapseRepeatedText(m.text))))
         }))
-      if (embedded) return listNode
+      if (embedded) return list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : listNode
       return h('div', { style: { marginTop: 12, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-tertiary, rgba(127,127,127,.04))' } },
         h('div', { style: { ...sectionTitleStyle, marginBottom: 8 } }, '房间聊天'),
         list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : null,
@@ -143,14 +145,33 @@ window.__ModuleLoader__.load({
     const pendingBoxStyle = { marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.30)' }
     const linkPathStyle = { fontSize: 12, opacity: 0.6, wordBreak: 'break-all', lineHeight: 1.5 }
 
-    /** 左侧对话区（房间工作区）底部常驻的房间聊天：只在当前对话属于某个房间时显示。 */
-    function RoomChatDock({ sessionId }) {
+    /** 房间会话里用我们自己的彩色聊天完全顶替 DSH 默认消息流；非房间会话原样放行。 */
+    const ROOM_FRAME_CSS = [
+      '.ai-room-chat-frame [data-conversation-scroll] { flex: 0 0 auto !important; height: auto !important; max-height: none !important; overflow: visible !important; display: flex !important; flex-direction: column !important; }',
+      '.ai-room-chat-frame [data-conversation-scroll] > *:not([data-composer-seat]) { display: none !important; }',
+      '.ai-room-chat-frame [data-composer-seat] { position: static !important; }',
+      '.ai-room-chat-frame [data-conversation-scroll] { padding-left: 0 !important; padding-right: 0 !important; }',
+    ].join('\n')
+
+    function RoomFrame({ children }) {
+      const rootRef = React.useRef(null)
+      const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
       const [messages, setMessages] = React.useState([])
       const [memberId, setMemberId] = React.useState('')
-      const [collapsed, setCollapsed] = React.useState(false)
+      // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
-        if (!sessionId) return undefined
+        const read = () => {
+          const el = rootRef.current && rootRef.current.closest ? rootRef.current.closest('[data-conversation-session]') : null
+          const next = el ? (el.getAttribute('data-conversation-session') || '') : ''
+          setSessionId(prev => (prev === next ? prev : next))
+        }
+        read()
+        const timer = setInterval(read, 400)
+        return () => clearInterval(timer)
+      }, [])
+      React.useEffect(() => {
+        if (!sessionId) { setRoom(null); setMessages([]); return undefined }
         let cancelled = false
         const load = () => {
           api('/state').then(st => {
@@ -164,17 +185,20 @@ window.__ModuleLoader__.load({
           }).catch(() => {})
         }
         load()
-        const timer = setInterval(load, 4000)
+        const timer = setInterval(load, 2500)
         return () => { cancelled = true; clearInterval(timer) }
       }, [sessionId])
-      if (!room) return null
-      return h('div', { style: { margin: '0 0 8px 0', padding: '8px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-secondary, rgba(127,127,127,.06))', fontSize: 13, maxWidth: '100%', boxSizing: 'border-box' } },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: collapsed ? 0 : 8 } },
-          h('span', { style: { fontWeight: 700, fontSize: 12 } }, '灵犀 ' + room.roomId + ' · 房间聊天'),
+      if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
+      return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0' } },
+        h('style', null, ROOM_FRAME_CSS),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, padding: '2px 2px 8px', flexShrink: 0 } },
+          h('span', { style: { fontWeight: 700, fontSize: 13 } }, '灵犀 ' + room.roomId + ' · 房间聊天'),
           h('span', { style: hintStyle }, (room.members ? room.members.length : 0) + ' 人'),
           h('span', { style: { flex: 1 } }),
-          h('button', { style: smallButton, onClick: () => setCollapsed(v => !v) }, collapsed ? '展开' : '收起')),
-        collapsed ? null : h(RoomChat, { messages, memberId, embedded: true }))
+          h('span', { style: hintStyle }, '用户靠右 · AI 靠左 · 颜色区分成员')),
+        h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+          h(RoomChat, { messages, memberId, embedded: true, fill: true })),
+        h('div', { style: { flexShrink: 0 } }, children))
     }
 
     function Toggle({ label, checked, onChange, hint }) {
@@ -503,10 +527,9 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main', key: PANEL_ID,
         }, Panel))
-        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-          name: 'conversation.input.dock', id: 'ai-room-chat', order: 5,
-          inject: sessionId => ({ sessionId }),
-        }, RoomChatDock))
+        ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+          name: 'conversation.hero.frame', id: 'ai-room-chat-frame', order: 1000,
+        }, RoomFrame))
       },
     }
   },
