@@ -1,6 +1,6 @@
 /** 灵犀（ai-room）面板：侧栏图标 + 主面板。建房/加入/成员与token余量/双开关/对话管理（房间对话默认自动载入）。 */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-ai-room',
+  id: 'dsh-ai-room',
   factory(require) {
     const React = require('react')
     const h = React.createElement

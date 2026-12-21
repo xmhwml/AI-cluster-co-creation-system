@@ -4,7 +4,7 @@
  * host with its own credentials; the room folder (transcript + files) replicates over
  * the room link. Direct links (LAN/Tailscale) plus an optional encrypted public relay.
  * Host half; the panel UI lives in client.js.
- * @module @local/dsh-ai-room
+ * @module dsh-ai-room
  */
 
 import nodeFs from 'node:fs'
