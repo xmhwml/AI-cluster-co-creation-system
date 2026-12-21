@@ -260,6 +260,32 @@ export class RoomHub {
     return true
   }
 
+  /** 读取房间聊天记录（面板聊天视图用）；含系统备注，按 seq 升序返回最近 max 条。 */
+  readChats(room, max = 150) {
+    const out = []
+    try {
+      const raw = nodeFs.readFileSync(nodePath.join(room.folder, 'room-log.jsonl'), 'utf8')
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue
+        try {
+          const m = JSON.parse(line)
+          if (m && m.kind === 'chat' && typeof m.text === 'string') out.push(m)
+        } catch { /* skip bad line */ }
+      }
+    } catch { /* log missing: fall back to ring */ }
+    if (out.length === 0) {
+      for (const m of room.ring) {
+        if (m.kind === 'chat' && typeof m.text === 'string') out.push(m)
+      }
+    }
+    return out.slice(-max).map(m => ({
+      seq: m.seq || 0,
+      ts: m.ts || 0,
+      from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
+      text: String(m.text).slice(0, 4000),
+    }))
+  }
+
   /** Single ingest path for every room message (local or remote). */
   ingest(room, msg) {
     if (!msg || typeof msg.id !== 'string' || room.seen.has(msg.id)) return false

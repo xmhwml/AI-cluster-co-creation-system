@@ -113,7 +113,13 @@ export function textOf(node) {
   return joined.length > 16000 ? joined.slice(0, 16000) + '…' : joined
 }
 
+/** Text of an assistant/message event payload: prefer the settled `message` (the `stream` repeats it). */
+export function assistantTextOf(data) {
+  if (data && typeof data === 'object' && data.message && typeof data.message === 'object') return textOf(data.message)
+  return textOf(data)
+}
+
 /** Quota/billing failure heuristic for error payloads. */
 export function looksLikeQuotaError(text) {
-  return /(insufficient|balance|余额不足|配额|quota|402)/i.test(String(text))
+  return /(insufficient|balance|余额不足|配额|额度|quota|402|budget|exceeded)/i.test(String(text))
 }

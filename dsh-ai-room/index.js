@@ -225,6 +225,12 @@ export async function apply(ctx, rawConfig) {
       return room
     },
     bindSession,
+    importSession: async (room, sourceSessionId, targetSessionId) => {
+      const result = await bridge.importConversation(room, sourceSessionId, targetSessionId)
+      bridge.sendState(room)
+      return { room, ...result }
+    },
+    readMessages: (room, max) => hub.readChats(room, max),
     loadRoomHistory,
     createRoomSession,
     setPrimarySession,

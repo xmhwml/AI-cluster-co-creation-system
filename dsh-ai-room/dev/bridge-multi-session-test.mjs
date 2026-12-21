@@ -97,19 +97,15 @@ streams.get('s1').emit(ev(injectedText))
 await new Promise(r => setTimeout(r, 150))
 check('injected room text not echoed back', !broadcasts.some(b => b.text === injectedText))
 
-// 防双机 AI 接龙：对方 AI 的输出注入后，本机 AI 的反应不广播；对方用户说话后恢复广播
+// 对方 AI 的输出不单独注入（不进 DSH 对话右侧气泡），先暂存；下一条对方用户消息带上前文
 await bridge.admitInbound(room, { id: 'in-ai-1', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'ai', side: 'remote' }, text: '对方 AI 的输出' })
 await new Promise(r => setTimeout(r, 100))
-const aiInjectedText = prompts[prompts.length - 1].content[0].text
-streams.get('s1').emit(ev(aiInjectedText))
-await new Promise(r => setTimeout(r, 100))
-streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data: [{ type: 'text', text: '我对对方AI输出的反应' }] } })
-await new Promise(r => setTimeout(r, 150))
-check('reaction to peer-AI output is NOT broadcast (anti-loop)', !broadcasts.some(b => b.text === '我对对方AI输出的反应'))
+check('peer AI output is queued, not prompted immediately', !prompts.some(p => p.content[0].text.includes('对方 AI 的输出')))
 
 await bridge.admitInbound(room, { id: 'in-user-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方的正式请求' })
 await new Promise(r => setTimeout(r, 100))
 const userInjectedText = prompts[prompts.length - 1].content[0].text
+check('next peer user prompt includes queued peer AI context', userInjectedText.includes('对方 AI 的输出') && userInjectedText.includes('对方的正式请求'), userInjectedText.slice(0, 160))
 streams.get('s1').emit(ev(userInjectedText))
 await new Promise(r => setTimeout(r, 100))
 streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data: [{ type: 'text', text: '对对方请求的正式回答' }] } })
@@ -117,5 +113,5 @@ await new Promise(r => setTimeout(r, 150))
 check('answer to peer-user request IS broadcast', broadcasts.some(b => b.text === '对对方请求的正式回答'))
 
 bridge.dispose()
-console.log(`RESULT: ${ok}/8`)
-process.exit(ok === 8 ? 0 : 1)
+console.log(`RESULT: ${ok}/9`)
+process.exit(ok === 9 ? 0 : 1)

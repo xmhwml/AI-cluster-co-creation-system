@@ -82,6 +82,12 @@ export class RouteServer {
           })),
       })
     }
+    if (req.method === 'GET' && route === '/ai-room-ui/messages') {
+      const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+      if (!room) return respondJson(res, 404, { error: 'room not found' })
+      const max = Math.min(300, Math.max(1, Number(url.searchParams.get('max') || 150) || 150))
+      return respondJson(res, 200, { ok: true, messages: this.actions.readMessages(room, max) })
+    }
     const body = await this.json(req, res); if (!body) return
     try {
       if (req.method === 'POST' && route === '/ai-room-ui/create') {
@@ -119,6 +125,14 @@ export class RouteServer {
         if (typeof body.sessionId !== 'string' || body.sessionId === '') return respondJson(res, 400, { error: 'sessionId required' })
         const bound = await this.actions.bindSession(room, body.sessionId)
         return respondJson(res, 200, { ok: true, room: this.hub.roomView(bound) })
+      }
+      if (req.method === 'POST' && route === '/ai-room-ui/import-session') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        if (typeof body.sourceSessionId !== 'string' || body.sourceSessionId === '') return respondJson(res, 400, { error: 'sourceSessionId required' })
+        const targetSessionId = typeof body.targetSessionId === 'string' && body.targetSessionId !== '' ? body.targetSessionId : undefined
+        const result = await this.actions.importSession(room, body.sourceSessionId, targetSessionId)
+        return respondJson(res, 200, { ok: true, imported: result.imported, targetSessionId: result.targetSessionId, room: this.hub.roomView(room) })
       }
       if (req.method === 'POST' && route === '/ai-room-ui/new-session') {
         const room = this.hub.getRoom(String(body.roomId || ''))

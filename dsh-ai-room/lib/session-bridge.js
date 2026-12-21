@@ -4,7 +4,7 @@
 
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
-import { sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+import { assistantTextOf, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -14,11 +14,31 @@ const CONTEXT_MARKERS = [
   'The following information describes your current session',
   'A skill is a reusable set of task-specific instructions',
   'Time sampled while preparing turn',
+  'The working directory changed from',
 ]
 
 function isContextNoise(text) {
   const head = String(text).slice(0, 400)
   return CONTEXT_MARKERS.some(marker => head.includes(marker))
+}
+
+/** True when an assistant/attempt or turn/end event ended with a quota-type failure. */
+function quotaFailureOfEvent(event) {
+  const data = event?.data || {}
+  if (event.type === 'assistant/attempt') {
+    for (const rec of Array.isArray(data.stream) ? data.stream : []) {
+      const finish = rec?.chunk?.type === 'finish' ? rec.chunk : null
+      if (!finish || finish.reason?.kind !== 'error') continue
+      const failure = finish.reason.failure || {}
+      if (looksLikeQuotaError(`${failure.code || ''} ${failure.message || ''}`)) return true
+    }
+    return false
+  }
+  if (event.type === 'turn/end' && data.reason?.kind === 'error') {
+    const failure = data.reason.failure || {}
+    return looksLikeQuotaError(`${failure.code || ''} ${failure.message || ''} ${data.reason.message || ''}`)
+  }
+  return false
 }
 
 export class SessionBridge {
@@ -130,7 +150,7 @@ export class SessionBridge {
  const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv }, kind: 'chat', text })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (event.type === 'assistant/message') {
-          const text = textOf(event.data)
+          const text = assistantTextOf(event.data)
           if (!text) continue
           // 同一段回复可能落两条事件（attempt + committed），15 秒内完全相同只处理一次。
           const now = Date.now()
@@ -141,8 +161,9 @@ export class SessionBridge {
           binding.lastAssistantAt = now
           const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv }, kind: 'chat', text })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
-        } else if (looksLikeQuotaError(JSON.stringify(event.data).slice(0, 4000))) {
-          this.setQuota(room, false)
+          if (room.localQuotaOk === false) this.setQuota(room, true)
+        } else if (event.type === 'assistant/attempt' || event.type === 'turn/end') {
+          if (quotaFailureOfEvent(event)) this.setQuota(room, false)
         }
       }
     } finally {
@@ -356,6 +377,8 @@ export class SessionBridge {
       // Only after the log records it do we prompt, so the transcript and the Session agree.
       const stored = this.hub.ingest(room, { ...msg, from: { ...msg.from, side: 'remote' } })
       if (!stored) return
+      // 系统备注（请求回执等）只进记录/面板聊天，不注入 AI，避免无谓的回合与报错。
+      if (stored.from?.kind === 'system') return
       await this.promptRoom(room, stored)
       return
     }
@@ -383,10 +406,29 @@ export class SessionBridge {
 
   /** Inject one inbound chat message into the room's primary Session as a prompt. */
   async promptRoom(room, stored) {
+    // 本机额度已用尽：不再向本机会话注入（避免每来一条房间消息就触发一次红色额度报错）。
+    // 消息已进房间日志，额度恢复后统一补注入。
+    if (room.localQuotaOk === false) {
+      if (!Array.isArray(room._deferredPrompts)) room._deferredPrompts = []
+      room._deferredPrompts.push(stored)
+      if (room._deferredPrompts.length > 50) room._deferredPrompts.shift()
+      return
+    }
     const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
-    const text = stored.from?.kind === 'ai'
-      ? `【房间 ${room.id}】来自对方（${who}）的输出，仅供了解上下文，通常无需回应：\n${stored.text}`
-      : `【房间 ${room.id}】来自对方（${who}）：\n${stored.text}`
+    // 对方 AI 的输出先暂存为上下文，不单独注入（不在 DSH 对话里显示为右侧用户气泡）；
+    // 等对方下一条用户消息到来时一并带入，本机 AI 仍能看到对方的 AI 说了什么。
+    if (stored.from?.kind === 'ai') {
+      if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
+      room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, 800)}`)
+      if (room._peerAiContext.length > 20) room._peerAiContext.shift()
+      this.noteDelivered(room, room.sessionId, stored.seq)
+      return
+    }
+    const queued = Array.isArray(room._peerAiContext) && room._peerAiContext.length
+      ? `【房间 ${room.id}】此前对方 AI 的输出（仅供了解上下文）：\n${room._peerAiContext.join('\n---\n')}\n\n`
+      : ''
+    room._peerAiContext = []
+    const text = queued + `【房间 ${room.id}】来自对方（${who}）：\n${stored.text}`
     const sessionId = room.sessionId || await this.bindRoom(room)
     let map = this.bindings.get(room.id)
     if (!map) { map = new Map(); this.bindings.set(room.id, map) }
@@ -436,6 +478,79 @@ export class SessionBridge {
     if (room.localQuotaOk === ok) return
     room.localQuotaOk = ok
     this.sendOutbound(room, { from: { id: 'system', name: this.hub.memberName || this.hub.machine, kind: 'system', side: 'local' }, kind: 'quota', ok })
+    if (ok) this.flushDeferredPrompts(room).catch(() => {})
+  }
+
+  /** 额度恢复后，把暂停注入的房间消息补进主对话（不重复进日志）。 */
+  async flushDeferredPrompts(room) {
+    const pending = Array.isArray(room._deferredPrompts) ? room._deferredPrompts : []
+    room._deferredPrompts = []
+    for (let i = 0; i < pending.length; i += 1) {
+      const stored = pending[i]
+      if (room.localQuotaOk === false) {
+        room._deferredPrompts = pending.slice(i)
+        break
+      }
+      if (!stored || stored.from?.kind === 'system') continue
+      try { await this.promptRoom(room, stored) } catch { /* 单条失败不影响其余 */ }
+    }
+  }
+
+  /** 把一段「历史对话」作为上下文注入指定会话（不广播、不触发 AI 逐条回复）。 */
+  async injectContext(room, sessionId, text) {
+    const target = sessionId || room.sessionId
+    if (!target) throw new Error('目标对话不存在')
+    let map = this.bindings.get(room.id)
+    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
+    if (!map.has(target)) this.followSession(room, target)
+    const binding = map.get(target)
+    if (binding) {
+      binding.fingerprints.add(sha1(text))
+      binding.suppressReplies = (binding.suppressReplies || 0) + 1
+    }
+    const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
+    await this.ctx.sessionController.prompt({
+      requestId: 'air-import-' + Date.now(),
+      sessionId: target,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+      clientTimeZone: 'Asia/Shanghai',
+    }, signal)
+  }
+
+  /** 载入已有对话：读源对话记录，作为上下文注入房间工作区的选定对话（原对话不动）。 */
+  async importConversation(room, sourceSessionId, targetSessionId) {
+    if (!sourceSessionId) throw new Error('请选择要载入的对话')
+    const target = targetSessionId || room.sessionId
+    const allowed = new Set(this.hub.roomSessionIds(room))
+    if (!target || !allowed.has(target)) throw new Error('目标对话不在房间工作区内')
+    let page
+    try {
+      page = await this.ctx.sessionController.events({
+        address: { kind: 'session', sessionId: sourceSessionId },
+        maxMessages: 200,
+      }, AbortSignal.timeout(20000))
+    } catch (error) {
+      throw new Error('读取所选对话失败：' + (error?.message || error))
+    }
+    const lines = []
+    for (const rec of (page && page.records) || []) {
+      const ev = rec && rec.event ? rec.event : rec
+      if (!ev || typeof ev.type !== 'string') continue
+      if (ev.type === 'user/message') {
+        const text = textOf(ev.data)
+        if (!text || isContextNoise(text) || text.startsWith('【房间')) continue
+        lines.push('用户：' + text.replace(/\r?\n/g, ' ').slice(0, 500))
+      } else if (ev.type === 'assistant/message') {
+        const text = assistantTextOf(ev.data)
+        if (!text) continue
+        lines.push('AI：' + text.replace(/\r?\n/g, ' ').slice(0, 500))
+      }
+    }
+    if (lines.length === 0) throw new Error('所选对话没有可载入的消息')
+    const text = `【载入的历史对话】以下内容来自另一个对话的记录（共 ${lines.length} 条），仅供了解上下文，不需要逐条回复，也不要把这段话再发到房间：\n${lines.join('\n')}`
+    await this.injectContext(room, target, text)
+    return { imported: lines.length, targetSessionId: target }
   }
 
   /** 退出房间时释放该房间的全部绑定（中止 follow，允许同号重建）。 */

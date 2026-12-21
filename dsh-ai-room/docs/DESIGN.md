@@ -21,7 +21,7 @@
 | `transport-client.js` | `Dialer`：邀请串直连（SSE 订阅对端 + POST 发送），与中继互补 |
 | `file-sync.js` | 房间共享文件夹 `fs.watch` 同步（防抖、分块拉取、冲突留 `.conflict-<ts>`） |
 | `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/load_history）与 `room_peer_files` |
-| `peer-files.js` | 对等文件读取：白名单目录校验、结果落 `.from/`、审计消息 |
+| `peer-files.js` | 对等文件读取：仅限房间共享文件夹校验、结果落 `.from/`、审计消息 |
 | `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标与 `main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码） |
 | `standalone/` | 零 DSH 依赖的运行时装机：`room-runtime.mjs`（复用 room-core/relay/file-sync）、`mcp-server.mjs`（15 个 MCP 工具，让其他 AI 软件也能当组员/房主）、`cli.mjs` |
 
@@ -48,7 +48,7 @@
 - 房号：10 位大写字母+数字（剔除 O/0/I/1/L），约 1e15 组合；密码（可选）：≥8 位含字母+数字，拒绝常见弱口令/连续数字；密钥 = scrypt(id, password)
 - 入房必须房主同意（无论有没有密码）；未批准/被踢者的消息一律丢弃
 - 中继密文（AES-256-GCM）；房间密钥不进 UI/URL（邀请串含密钥，仅在直接发送时暴露）
-- `peerReadRoots` 白名单；`/ai-room-ui` 仅 GUI 登录态可用；`roomView` 含明文 password 仅本机 UI/工具可见
+- 对方文件读取严格限定在房间共享文件夹内（无额外白名单）；`/ai-room-ui` 仅 GUI 登录态可用；`roomView` 含明文 password 仅本机 UI/工具可见
 
 ## 计费
 

@@ -130,8 +130,13 @@ try {
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 buttons', text.includes('复制房间信息') && text.includes('复制邀请串'), text.slice(0, 500))
   check('RoomCard renders conv rows + 主对话 chip', text.includes('主对话') && text.includes('新建对话'), text.slice(0, 500))
+  const chatText = renderPanel([fakeState, { KXANSWSAQ4: [
+    { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
+    { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
+    { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
+  ] }])
+  check('RoomChat renders user + AI bubbles with names and system note', chatText.includes('房间聊天') && chatText.includes('你好房间') && chatText.includes('zcj') && chatText.includes('LAPTOP 的 AI') && chatText.includes('系统备注'), chatText.slice(0, 400))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)
 process.exit(ok === total ? 0 : 1)
-

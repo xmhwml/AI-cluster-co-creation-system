@@ -18,6 +18,8 @@ const actions = {
   rejectMember: (r, mid) => { calls.push(['rejectMember', mid]); return r },
   kickMember: (r, mid) => { calls.push(['kickMember', mid]); return r },
   setName: (name) => { calls.push(['setName', name]); return '测试昵称' },
+  importSession: async (r, src, tgt) => { calls.push(['importSession', src, tgt]); return { imported: 3, targetSessionId: tgt || r.id, room: r } },
+  readMessages: (r, max) => { calls.push(['readMessages', max]); return [{ seq: 1, ts: 1, from: { id: 'm-peer', name: 'P', kind: 'user' }, text: 'hi' }] },
 }
 const hub = {
   machine: 'TESTBOX', memberId: 'm-me',
@@ -74,6 +76,9 @@ check('GET state lists rooms + memberId + myName', r.status === 200 && r.json.ok
 r = await call('GET', '/ai-room-ui/sessions')
 check('GET sessions only lists live non-blank workspace sessions', r.status === 200 && r.json.sessions.length === 1 && r.json.sessions[0].title === 'T1', JSON.stringify(r.json))
 
+r = await call('GET', '/ai-room-ui/messages?roomId=KXANSWSAQ4')
+check('GET messages returns room chat list', r.status === 200 && r.json.ok && r.json.messages.length === 1 && lastCall()[0] === 'readMessages', JSON.stringify(r.json))
+
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456' })
 check('POST create passes roomId+password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456', JSON.stringify(lastCall()))
 
@@ -97,6 +102,9 @@ check('POST bind calls bindSession with sessionId', r.status === 200 && r.json.o
 
 r = await call('POST', '/ai-room-ui/new-session', { roomId: 'KXANSWSAQ4' })
 check('POST new-session returns sessionId', r.status === 200 && r.json.sessionId === 'session-new' && r.json.room.roomId === 'KXANSWSAQ4', JSON.stringify(r.json))
+
+r = await call('POST', '/ai-room-ui/import-session', { roomId: 'KXANSWSAQ4', sourceSessionId: 'session-src', targetSessionId: 'session-dst' })
+check('POST import-session calls importSession and returns count', r.status === 200 && r.json.ok && r.json.imported === 3 && r.json.targetSessionId === 'session-dst' && lastCall()[0] === 'importSession' && lastCall()[1] === 'session-src' && lastCall()[2] === 'session-dst', JSON.stringify(r.json))
 
 r = await call('POST', '/ai-room-ui/load-history', { roomId: 'KXANSWSAQ4' })
 check('POST load-history returns loaded count', r.status === 200 && r.json.loaded === 2 && r.json.lastSeq === 5, JSON.stringify(r.json))

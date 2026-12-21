@@ -6,15 +6,12 @@ import { safeRel } from './util.js'
 
 const MAX_INLINE_BYTES = 8 * 1024 * 1024
 
-/** Resolve one requested path against a room's allowed roots; undefined when outside the grant. */
+/** Resolve one requested path against the room's shared folder only; undefined when outside it. */
 export function resolveAllowed(room, config, rel) {
-  const roots = config.peerReadRoots?.length ? config.peerReadRoots : [room.folder]
   if (typeof rel !== 'string' || rel.includes('..')) return undefined
-  for (const root of roots) {
-    const abs = nodePath.resolve(root)
-    const target = nodePath.resolve(abs, rel)
-    if (target === abs || target.startsWith(abs + nodePath.sep)) return target
-  }
+  const abs = nodePath.resolve(room.folder)
+  const target = nodePath.resolve(abs, rel)
+  if (target === abs || target.startsWith(abs + nodePath.sep)) return target
   return undefined
 }
 
@@ -25,13 +22,12 @@ export function handlePeerRequest(room, config, selfMemberId, req) {
   }
   const rel = String(req.path || '')
   if (rel === '') {
-    // List the allowed roots themselves so the peer AI knows what is readable.
-    const roots = config.peerReadRoots?.length ? config.peerReadRoots : [room.folder]
-    return { ok: true, roots, note: '可读根目录；再发 path=子路径(相对) 继续。' }
+    // 只暴露共享工作区（房间共享文件夹）本身；本机其他目录永不可读。
+    return { ok: true, roots: [room.folder], note: '只能读取房间共享文件夹（共享工作区）；再发 path=子路径(相对) 继续。' }
   }
   if (!safeRel(rel)) return { ok: false, error: '非法路径' }
   const abs = resolveAllowed(room, config, rel)
-  if (!abs) return { ok: false, error: '路径不在可读范围内（peerReadRoots）' }
+  if (!abs) return { ok: false, error: '路径不在共享工作区（房间共享文件夹）内' }
   if (req.mode === 'list') {
     let entries
     try { entries = nodeFs.readdirSync(abs, { withFileTypes: true }) } catch (error) { return { ok: false, error: String(error?.message || error) } }
