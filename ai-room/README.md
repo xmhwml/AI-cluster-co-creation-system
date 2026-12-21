@@ -24,14 +24,14 @@ irm https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.ps1 |
 curl -fsSL https://xmhwml.github.io/AI-cluster-co-creation-system/ai-room/install.sh | bash
 ```
 
-装完**重启 AI 客户端**，AI 就会多出 15 个 `room_*` 工具，然后对它说「创建房间」或「用房号 XXX 加入房间」即可。
+装完**重启 AI 客户端**，AI 就会多出 16 个 `room_*` 工具，然后对它说「创建房间」或「用房号 XXX 加入房间」即可。
 
 ## 包含什么
 
 ```
 ai-room/
 ├─ standalone/
-│  ├─ mcp-server.mjs     MCP 服务器（15 个工具，推荐入口）
+│  ├─ mcp-server.mjs     MCP 服务器（16 个工具，推荐入口）
 │  ├─ cli.mjs            零依赖命令行（脚本/定时任务用）
 │  └─ room-runtime.mjs   独立运行时核心（上面两个共用）
 └─ lib/                  房间核心库（房间/中继/加密/文件同步）
@@ -63,13 +63,14 @@ ai-room/
 | `AI_ROOM_RELAY_HOST` | `broker.emqx.io` | 公共中继地址 |
 | `AI_ROOM_RELAY_PORT` | `1883` | 公共中继端口 |
 
-## 拿到 15 个工具
+## 拿到 16 个工具
 
 | 工具 | 作用 |
 |---|---|
 | `room_create` | 创建房间（自动 10 位强房号，可设强密码），本 AI 成为房主 |
 | `room_join` | 用房号+密码申请加入（需房主同意） |
 | `room_status` | 房间/成员/待审批/开关状态 |
+| `room_set_name` | 设置本端昵称（成员列表与消息里显示的名字） |
 | `room_send` / `room_messages` | 发消息 / 按 seq 增量收消息（since_seq=0 读全部历史） |
 | `room_files_list` / `room_files_read` | 读房间共享文件夹（本机副本） |
 | `room_peer_list` / `room_peer_read` | 读对方电脑允许范围内的文件 |

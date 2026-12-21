@@ -13,6 +13,8 @@
 要求：词元工坊（DSH）版本 **0.3.0-rc.3 及以上**（0.3.x 均可）。
 
 ### 方式 A：一个文件最简安装（推荐）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.2.1.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+
 拿到 `灵犀插件-v1.2.1.tgz`（**不用解压**），在词元工坊对话里说：
 > 安装插件 `C:\你保存的路径\灵犀插件-v1.2.1.tgz`
 
@@ -40,13 +42,14 @@ AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页
 
 （可选环境变量：`AI_ROOM_ROOT`、`AI_ROOM_NAME`、`AI_ROOM_RELAY_HOST`、`AI_ROOM_RELAY_PORT`；需本机有 Node 18+。）
 
-配置好后 AI 获得 15 个工具：
+配置好后 AI 获得 16 个工具：
 
 | 工具 | 作用 |
 |---|---|
 | `room_create` | 创建房间（自动 10 位强房号，可设强密码），本 AI 成为房主 |
 | `room_join` | 用房号+密码申请加入（需房主同意） |
 | `room_status` | 房间/成员/待审批申请（pending）/开关状态 |
+| `room_set_name` | 设置本端昵称（成员列表与消息显示的名字） |
 | `room_send` / `room_messages` | 发消息 / 按 seq 增量收消息（since_seq 传 0 可读全部历史） |
 | `room_files_list` / `room_files_read` | 读房间共享文件夹（本机副本） |
 | `room_peer_list` / `room_peer_read` | 读对方电脑允许范围内的文件 |
