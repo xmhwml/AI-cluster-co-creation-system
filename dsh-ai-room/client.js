@@ -149,6 +149,7 @@ window.__ModuleLoader__.load({
       const self = room.members.find(m => m.id === memberId)
       const [picking, setPicking] = React.useState(false)
       const [copied, setCopied] = React.useState('')
+      const [showPw, setShowPw] = React.useState(false)
       const convs = room.sessions && room.sessions.length ? room.sessions : (room.localSessionId ? [room.localSessionId] : [])
       const convName = sid => titles[sid] || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
       const pending = Array.isArray(room.pending) ? room.pending : []
@@ -176,8 +177,9 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1 } }),
           h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
         h('div', { style: { ...linkPathStyle, marginTop: 6 } }, '共享文件夹：' + room.sharedFolder),
-        h('div', { style: { ...linkPathStyle, marginTop: 4 } },
-          '房号：' + room.roomId + (room.password ? ' · 密码：' + room.password : ' · 无密码')),
+        h('div', { style: { ...linkPathStyle, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h('span', null, '房号：' + room.roomId + (room.password ? ' · 密码：' + (showPw ? room.password : '••••••••') : ' · 无密码')),
+          room.password ? h('button', { style: smallButton, onClick: () => setShowPw(v => !v) }, showPw ? '隐藏密码' : '显示密码') : null),
         awaiting ? h('div', { style: bannerWarnStyle }, '⏳ 已发送加入申请，等待房主同意…（房主在面板里点「同意」后即可参与）') : null,
         room.kicked ? h('div', { style: bannerDangerStyle }, '⛔ 已被房主移出/拒绝加入，无法参与此房间。') : null,
 
@@ -301,6 +303,13 @@ window.__ModuleLoader__.load({
           ownedCount ? h('span', { style: chipStyle, title: '我创建的（房主）' }, '房主 ' + ownedCount) : null),
         error ? h('div', { style: errorStyle }, error) : null,
         notice ? h('div', { style: { ...errorStyle, background: 'rgba(52,199,123,.12)', color: '#2f7d4f', borderColor: 'rgba(52,199,123,.35)' } }, notice) : null,
+
+        state && rooms.length === 0 ? h('div', { style: sectionStyle },
+          h('div', { style: sectionTitleStyle }, '三步开始'),
+          h('div', { style: hintStyle }, '① 在下方创建房间（自动生成 10 位强房号和随机强密码）'),
+          h('div', { style: hintStyle }, '② 把房号+密码发给朋友（建房成功会自动复制到剪贴板）'),
+          h('div', { style: hintStyle }, '③ 对方在「加入房间」发送申请，你在这里点「同意」即可开始'),
+          h('div', { style: hintStyle }, '已有房间？直接用下方「加入房间」填房号申请加入。')) : null,
 
         h('div', { style: sectionStyle },
           h('div', { style: sectionTitleStyle }, '我的昵称'),

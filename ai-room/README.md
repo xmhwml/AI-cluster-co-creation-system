@@ -58,7 +58,7 @@ ai-room/
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `AI_ROOM_ROOT` | `~/ai-rooms` | 房间数据目录（rooms.json、房间文件夹） |
+| `AI_ROOM_ROOT` | `~/ai-rooms-mcp` | 房间数据目录（rooms.json、房间文件夹） |
 | `AI_ROOM_NAME` | 机器名 | 本成员显示名 |
 | `AI_ROOM_RELAY_HOST` | `broker.emqx.io` | 公共中继地址 |
 | `AI_ROOM_RELAY_PORT` | `1883` | 公共中继端口 |
@@ -94,6 +94,21 @@ node standalone/cli.mjs messages --since 0
 node standalone/cli.mjs approve <memberId>
 node standalone/cli.mjs status
 ```
+
+## 和词元工坊插件版同机使用（身份说明）
+
+同一台电脑可以同时装 `dsh-ai-room` 插件和本目录的 MCP 版，它们默认是**两个独立成员**：
+
+| 版本 | 默认数据目录 | 成员身份 |
+|---|---|---|
+| 词元工坊插件版 `dsh-ai-room/` | `~/ai-rooms` | 该目录 `member.json` 里的 memberId（刷新/重启不变） |
+| MCP/CLI 通用版 `ai-room/` | `~/ai-rooms-mcp` | 另一份 `member.json`（另一个 memberId） |
+
+所以同一台电脑用两版各自加入同一个房间，会显示成**两个不同成员**（各自审批、各自配额）。这通常是有意为之。
+
+想让两版共用**同一个身份**（同一 memberId、同一份房间数据）：启动 MCP/CLI 前设
+`AI_ROOM_ROOT=<插件版 roomsRoot，默认 ~/ai-rooms>`。两版数据格式同源，会复用同一个 `member.json`。
+注意不要同时读写同一目录（两版不要并行操作同一份 rooms.json，以免互相覆盖）。
 
 ## 安全
 

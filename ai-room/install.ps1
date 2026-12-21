@@ -34,13 +34,28 @@ function Add-McpConfig($file, $client) {
   $entry = [pscustomobject]@{ command = $node; args = @($server) }
   if ($cfg.mcpServers.PSObject.Properties['ai-room']) { $cfg.mcpServers.'ai-room' = $entry }
   else { $cfg.mcpServers | Add-Member -MemberType NoteProperty -Name 'ai-room' -Value $entry }
-  $cfg | ConvertTo-Json -Depth 20 | Set-Content $file -Encoding UTF8
+  $json = $cfg | ConvertTo-Json -Depth 20
+  [System.IO.File]::WriteAllText($file, $json, [System.Text.UTF8Encoding]::new($false))
   Write-Host "registered in $client -> $file"
 }
 
 Add-McpConfig (Join-Path $env:APPDATA 'Claude\claude_desktop_config.json') 'Claude Desktop'
 Add-McpConfig (Join-Path $HOME '.cursor\mcp.json') 'Cursor'
 Add-McpConfig (Join-Path $env:APPDATA 'Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json') 'Cline (VS Code)'
+
+$codexDir = Join-Path $HOME '.codex'
+if (Test-Path $codexDir) {
+  $codexFile = Join-Path $codexDir 'config.toml'
+  $existing = ''
+  if (Test-Path $codexFile) { $existing = Get-Content $codexFile -Raw -Encoding UTF8 }
+  if ($existing -notmatch '\[mcp_servers\.ai-room\]') {
+    $nodeEsc = $node.Replace('\', '\\')
+    $serverEsc = $server.Replace('\', '\\')
+    $block = "`n[mcp_servers.ai-room]`ncommand = `"$nodeEsc`"`nargs = [`"$serverEsc`"]`n"
+    [System.IO.File]::AppendAllText($codexFile, $block, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "registered in Codex CLI -> $codexFile"
+  }
+}
 
 try {
   $claude = Get-Command claude -ErrorAction Stop
@@ -49,5 +64,5 @@ try {
 } catch {}
 
 Write-Host ''
-Write-Host 'Done. Restart your AI client and it will expose the 15 room_* tools (room_create, room_join, room_status, ...).'
+Write-Host 'Done. Restart your AI client and it will expose the 16 room_* tools (room_create, room_join, room_status, ...).'
 Write-Host "Manual config if needed: command=$node args=$server"

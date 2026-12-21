@@ -35,6 +35,12 @@ add_claude_code() {
 
 add_claude_code
 
+if command -v node >/dev/null 2>&1; then
+  "$NODE" "$DEST/register-mcp.mjs" --node "$NODE" --server "$SERVER" || true
+else
+  echo "Node not found; skipping automatic GUI client registration."
+fi
+
 echo ""
 echo "For GUI clients (Claude Desktop / Cursor / Cline), add this MCP server:"
 echo "  command: $NODE"
@@ -44,4 +50,4 @@ echo "Claude Desktop config file: ~/Library/Application Support/Claude/claude_de
 echo "                            ~/.config/Claude/claude_desktop_config.json (Linux)"
 echo "Cursor config file:         ~/.cursor/mcp.json"
 echo ""
-echo "Done. Restart your AI client and it will expose the 15 room_* tools."
+echo "Done. Restart your AI client and it will expose the 16 room_* tools."

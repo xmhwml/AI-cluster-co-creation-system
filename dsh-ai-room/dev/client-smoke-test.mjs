@@ -89,6 +89,8 @@ try {
   const text = renderPanel([])
   check('Panel renders without rooms', text.includes('灵犀') && text.includes('创建房间') && text.includes('加入房间'), text.slice(0, 200))
   check('Panel renders nickname section', text.includes('我的昵称') && text.includes('保存'), text.slice(0, 300))
+  const guideText = renderPanel([{ memberId: 'm-me', rooms: [], myName: 'me' }])
+  check('Panel renders 3-step guide when no rooms', guideText.includes('三步开始') && guideText.includes('①'), guideText.slice(0, 200))
 } catch (error) { check('Panel renders without rooms', false, error.stack || String(error)) }
 
 // 3) 有房间时渲染（房主 + 待审批 + 等待同意 + 被移出）
@@ -122,7 +124,7 @@ const fakeState = {
 }
 try {
   const text = renderPanel([fakeState])
-  check('RoomCard renders owner room id + password', text.includes('KXANSWSAQ4') && text.includes('密码：zm@4Km4Fr+%w^D'), text.slice(0, 300))
+  check('RoomCard masks password by default with 显示密码 button', text.includes('房号：KXANSWSAQ4') && text.includes('密码：••••••••') && !text.includes('zm@4Km4Fr+%w^D') && text.includes('显示密码'), text.slice(0, 300))
   check('RoomCard renders pending approval area', text.includes('加入申请（待审批）') && text.includes('PeerName'), text.slice(0, 500))
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
@@ -132,6 +134,4 @@ try {
 
 console.log(`RESULT: ${ok}/${total}`)
 process.exit(ok === total ? 0 : 1)
-
-
 

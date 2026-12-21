@@ -5,7 +5,8 @@
   "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xmhwml/AI-cluster-co-creation-system.git"
+    "url": "https://github.com/xmhwml/AI-cluster-co-creation-system.git",
+    "directory": "dsh-ai-room"
   },
   "type": "module",
   "description": "灵犀（Lingxi）：多台电脑共用一个对话——10 位强房号 + 强密码 + 房主审批，房间=工作区可开多个对话，房间消息与文件双向同步，支持跨网中继、对等文件读取与任意 AI 的 MCP 接入。",
