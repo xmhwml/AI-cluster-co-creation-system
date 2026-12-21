@@ -1,0 +1,315 @@
+/** Room state: registry, membership, message log, shared folders. @module */
+
+import nodeCrypto from 'node:crypto'
+import nodeFs from 'node:fs'
+import nodeOs from 'node:os'
+import nodePath from 'node:path'
+import { deriveRoomKey } from './crypto.js'
+import { localMemberId, readJson, safeRel, sha1, strongRoomId, uid, writeJson } from './util.js'
+
+const RING_LIMIT = 500
+const REGISTRY_FILE = 'rooms.json'
+
+/** One joined room: local session binding, members, replicated log, folder. */
+export class Room {
+  constructor(id, key, folder, meta = {}) {
+    this.id = id
+    this.key = key
+    this.folder = folder
+    this.name = meta.name || ''
+    this.createdAt = meta.createdAt || Date.now()
+    this.sessionId = meta.sessionId || null
+    /** V2: join password (local only) and derived 32-byte key for relay encryption. */
+    this.password = meta.password || ''
+    this.v2 = meta.v2 === true
+    /** member side: 'local' | 'remote'. */
+    this.members = new Map()
+    /** Per-member live state: {ai, quota, quotaTs, fallback, allowPeerRead}. */
+    this.memberState = new Map()
+    /** 本机两个开关的房间级取值（承担对方token / 允许对方AI读取电脑文件）。 */
+    this.localToggles = meta.localToggles || null
+    /** 本房间专属工作区（左侧栏「灵犀」分组）——新建房间会话时挂到这里。 */
+    this.workspaceId = meta.workspaceId || null
+    /** V3 安全：房主 id、已批准成员、待审批申请、本机是否已获批准/被移除。 */
+    this.ownerId = meta.ownerId || null
+    this.approvedMembers = new Set(Array.isArray(meta.approvedMembers) ? meta.approvedMembers : [])
+    this.approved = meta.approved !== false
+    this.kicked = meta.kicked === true
+    this.pendingMembers = new Map((Array.isArray(meta.pending) ? meta.pending : []).map(p => [p.id, p]))
+    /** 每个会话已「交付」到的房间聊天 seq（避免重复注入历史）。 */
+    this.historyBySession = meta.historyBySession && typeof meta.historyBySession === 'object' ? { ...meta.historyBySession } : {}
+    this.seq = meta.seq || 0
+    /** Ring of recent messages for SSE replay, [{seq, id, event, data}]. */
+    this.ring = []
+    /** Dedupe of seen message ids. */
+    this.seen = new Set()
+    /** Outbound peers for the join side: [{origin, roomId, key}]. */
+    this.peers = Array.isArray(meta.peers) ? meta.peers.slice() : []
+    this.localQuotaOk = true
+    this.dirty = new Set()
+    this.suppress = new Map()
+    this.logFd = null
+    this.transcriptFd = null
+  }
+
+  toMeta() {
+    return {
+      id: this.id, key: this.key, folder: this.folder, name: this.name, createdAt: this.createdAt,
+      sessionId: this.sessionId, seq: this.seq, peers: this.peers, password: this.password, v2: this.v2,
+      localToggles: this.localToggles, workspaceId: this.workspaceId,
+      ownerId: this.ownerId, approvedMembers: [...this.approvedMembers], approved: this.approved, kicked: this.kicked,
+      pending: [...this.pendingMembers.values()], historyBySession: this.historyBySession,
+    }
+  }
+
+  /** 本机开关取值（缺省回落到全局配置）。 */
+  toggles(config) {
+    return {
+      fallback: this.localToggles?.fallback ?? config.fallbackForPeer === true,
+      allowPeerRead: this.localToggles?.allowPeerRead === true,
+    }
+  }
+
+  setToggle(key, value, config, selfMemberId) {
+    const current = this.toggles(config)
+    const next = { ...current, [key]: value === true }
+    this.localToggles = next
+    this.setMemberState(selfMemberId, next)
+    return next
+  }
+
+  /** Upsert one member's live state and report whether anything changed. */
+  setMemberState(memberId, state) {
+    const prev = this.memberState.get(memberId) || {}
+    const next = { ...prev, ...state }
+    const before = JSON.stringify(prev)
+    const after = JSON.stringify(next)
+    this.memberState.set(memberId, next)
+    return before !== after
+  }
+}
+
+/** Registry of all rooms of this host; single writer for logs and persistence. */
+export class RoomHub {
+  constructor(ctx, config) {
+    this.ctx = ctx
+    this.config = config
+    this.root = config.roomsRoot
+    this.rooms = new Map()
+    this.machine = nodeOs.hostname().slice(0, 40)
+    this.memberId = localMemberId()
+    this.openWatchers = []
+    this.roomOpened = []
+    this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
+  }
+
+  /** Reopen persisted rooms; session rebind and watching happen elsewhere. */
+  async load() {
+    nodeFs.mkdirSync(this.root, { recursive: true })
+    // V3：稳定成员身份（跨重载/重启不变，房主身份与已批准成员依赖它）
+    const identityFile = nodePath.join(this.root, 'member.json')
+    const saved = readJson(identityFile)
+    if (saved && typeof saved.memberId === 'string' && saved.memberId.length > 2) this.memberId = saved.memberId
+    else writeJson(identityFile, { memberId: this.memberId })
+    const data = readJson(nodePath.join(this.root, REGISTRY_FILE))
+    if (data && typeof data === 'object') {
+      for (const meta of Object.values(data)) {
+        if (!meta || typeof meta.id !== 'string' || typeof meta.key !== 'string' || typeof meta.folder !== 'string') continue
+        this.rooms.set(meta.id, new Room(meta.id, meta.key, meta.folder, meta))
+      }
+    }
+    const me = { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local' }
+    for (const room of this.rooms.values()) {
+      room.members.set(me.id, { ...me, lastSeen: Date.now() })
+      if (!room.approvedMembers.has(this.memberId) && room.ownerId === this.memberId) room.approvedMembers.add(this.memberId)
+      openLogFiles(room)
+    }
+  }
+
+  save() {
+    const out = {}
+    for (const room of this.rooms.values()) out[room.id] = room.toMeta()
+    writeJson(nodePath.join(this.root, REGISTRY_FILE), out)
+  }
+
+  onRoomOpened(fn) { this.roomOpened.push(fn) }
+
+  listRooms() { return [...this.rooms.values()] }
+
+  getRoom(id) { return this.rooms.get(id) }
+
+  roomOfSession(sessionId) {
+    for (const room of this.rooms.values()) {
+      if (room.sessionId && room.sessionId === sessionId) return room
+      if (room.workspaceId) {
+        const workspace = this.ctx.workspaceRegistry?.get?.(room.workspaceId)
+        if (workspace && workspace.sessionIds.includes(sessionId)) return room
+      }
+    }
+    return undefined
+  }
+
+  /** 房间工作区里的全部会话 id（含主对话）。 */
+  roomSessionIds(room) {
+    const ids = new Set()
+    if (room.workspaceId) {
+      const workspace = this.ctx.workspaceRegistry?.get?.(room.workspaceId)
+      if (workspace) for (const id of workspace.sessionIds) ids.add(id)
+    }
+    if (room.sessionId) ids.add(room.sessionId)
+    return [...ids]
+  }
+
+  /** Create a room; V2 rooms derive their key from room id + optional password. */
+  createRoom(requestedId, name = '', password = '', forceV1Key = false) {
+    const id = String(requestedId || strongRoomId())
+    if (this.rooms.has(id)) throw new Error(`房间 ${id} 已存在`)
+    const folder = nodePath.join(this.root, `room-${id}`)
+    nodeFs.mkdirSync(folder, { recursive: true })
+    const v2 = !forceV1Key
+    const key = v2 ? deriveRoomKey(id, password).toString('hex') : 'ark-' + uid()
+    const room = new Room(id, key, folder, { name, createdAt: Date.now(), password, v2, ownerId: this.memberId, approvedMembers: [this.memberId], approved: true })
+    room.members.set(this.memberId, { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
+    openLogFiles(room)
+    this.rooms.set(id, room)
+    this.save()
+    for (const fn of this.roomOpened) fn(room)
+    return room
+  }
+
+  /** Register a room this host joined remotely (folder mirrors the host's). */
+  adoptRoom(id, key, origin, name = '', password = '') {
+    const existing = this.rooms.get(id)
+    if (existing) {
+      if (existing.key !== key) throw new Error('房间密钥不符')
+      if (origin && !existing.peers.some(p => p.origin === origin)) existing.peers.push({ origin, roomId: id, key })
+      if (password !== undefined && password !== '') { existing.password = password; existing.v2 = true }
+      this.save()
+      return existing
+    }
+    const folder = nodePath.join(this.root, `room-${id}`)
+    nodeFs.mkdirSync(folder, { recursive: true })
+    const v2 = Boolean(password) || key.length === 64
+    const room = new Room(id, key, folder, { name, createdAt: Date.now(), password: password || '', v2, ownerId: null, approvedMembers: [], approved: false })
+    if (origin) room.peers.push({ origin, roomId: id, key })
+    room.members.set(this.memberId, { id: this.memberId, name: this.machine, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
+    openLogFiles(room)
+    this.rooms.set(id, room)
+    this.save()
+    for (const fn of this.roomOpened) fn(room)
+    return room
+  }
+
+  /** 32-byte relay cipher key: V2 rooms re-derive from id+password; V1 rooms hash their string key. */
+  keyBytesOf(room) {
+    if (Buffer.isBuffer(room._keyBytes)) return room._keyBytes
+    room._keyBytes = room.v2 && typeof room.password === 'string'
+      ? deriveRoomKey(room.id, room.password)
+      : nodeCrypto.createHash('sha256').update(room.key, 'utf8').digest()
+    return room._keyBytes
+  }
+
+  /** Owner-visible room snapshot for the UI (no keys). */
+  roomView(room) {
+    return {
+      roomId: room.id,
+      name: room.name,
+      hasPassword: room.password !== '',
+      password: room.password || '',
+      sharedFolder: room.folder,
+      localSessionId: room.sessionId,
+      workspaceId: room.workspaceId,
+      sessions: this.roomSessionIds(room),
+      quotaOk: room.localQuotaOk,
+      relay: room.relayConnected === true,
+      isOwner: room.ownerId === this.memberId,
+      ownerId: room.ownerId,
+      approved: room.approved !== false,
+      kicked: room.kicked === true,
+      pending: [...room.pendingMembers.values()],
+      peers: room.peers.map(peer => peer.origin),
+      members: [...room.members.values()].map(member => ({
+        id: member.id, name: member.name, kind: member.kind, side: member.side,
+        ...(room.memberState.get(member.id) || {}),
+      })),
+    }
+  }
+
+  leaveRoom(id) {
+    const room = this.rooms.get(id)
+    if (!room) return false
+    closeLogFiles(room)
+    this.rooms.delete(id)
+    this.save()
+    return true
+  }
+
+  /** Single ingest path for every room message (local or remote). */
+  ingest(room, msg) {
+    if (!msg || typeof msg.id !== 'string' || room.seen.has(msg.id)) return false
+    room.seen.add(msg.id)
+    if (room.seen.size > 4000) { room.seen.clear() }
+    room.seq += 1
+    const stored = { ...msg, seq: room.seq, ts: msg.ts || Date.now() }
+    if (stored.kind === 'state') return stored // 成员状态是易逝数据：广播但不进日志/环形缓冲
+    room.ring.push(stored)
+    if (room.ring.length > RING_LIMIT) room.ring.shift()
+    appendLine(room, room.logFd, JSON.stringify(stored))
+    if (stored.kind === 'chat' && typeof stored.text === 'string') appendChatLine(room, stored)
+    if (stored.kind === 'member') applyMemberMsg(room, stored)
+    return stored
+  }
+
+  /** Deliver one message to every other member: SSE clients here + outbound peers. */
+  broadcast(room, msg, sendRemote) {
+    const stored = this.ingest(room, msg)
+    if (!stored) return undefined
+    if (sendRemote) sendRemote(room, stored)
+    return stored
+  }
+
+  dispose() {
+    for (const room of this.rooms.values()) closeLogFiles(room)
+    for (const watcher of this.openWatchers) { try { watcher.close() } catch { /* gone */ } }
+    this.openWatchers = []
+    this.save()
+  }
+}
+
+function openLogFiles(room) {
+  try {
+    if (!room.logFd) room.logFd = nodeFs.openSync(nodePath.join(room.folder, 'room-log.jsonl'), 'a')
+    if (!room.transcriptFd) room.transcriptFd = nodeFs.openSync(nodePath.join(room.folder, 'transcript.md'), 'a')
+    if (nodeFs.statSync(nodePath.join(room.folder, 'transcript.md')).size === 0) {
+      nodeFs.writeSync(room.transcriptFd, `# 灵犀 ${room.id}\n\n创建于 ${new Date().toISOString()}，本文件与 room-log.jsonl 由 ai-room 插件维护并随房间文件夹同步。\n\n`)
+    }
+  } catch { /* folder not ready yet; retry on next ingest */ }
+}
+
+function closeLogFiles(room) {
+  for (const key of ['logFd', 'transcriptFd']) {
+    if (room[key]) { try { nodeFs.closeSync(room[key]) } catch { /* gone */ } room[key] = null }
+  }
+}
+
+function appendLine(room, fd, line) {
+  if (!fd) openLogFiles(room)
+  if (room.logFd) { try { nodeFs.writeSync(room.logFd, line + '\n') } catch { /* best effort */ } }
+}
+
+function appendChatLine(room, msg) {
+  if (!room.transcriptFd) openLogFiles(room)
+  if (!room.transcriptFd) return
+  const who = msg.from ? `${msg.from.name}${msg.from.kind === 'ai' ? '（AI）' : ''}${msg.from.side === 'local' ? '' : '·对方'}` : 'system'
+  const time = new Date(msg.ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })
+  try { nodeFs.writeSync(room.transcriptFd, `\n**${time} ${who}**\n\n${String(msg.text).replace(/\r?\n/g, '\n\n')}\n`) } catch { /* best effort */ }
+}
+
+function applyMemberMsg(room, msg) {
+  const member = msg.member
+  if (!member || typeof member.id !== 'string') return
+  if (msg.event === 'leave') { room.members.delete(member.id); return }
+  room.members.set(member.id, { ...member, side: member.side === 'local' ? 'local' : 'remote', lastSeen: Date.now() })
+}
+
+export { safeRel, sha1, uid }

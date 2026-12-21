@@ -11,3 +11,11 @@
 `https://xmhwml.github.io/AI-cluster-co-creation-system/dsh-ai-room/market/index.json`
 
 **文档**：`dsh-ai-room/README.md`（安装/用法/安全/FAQ）、`dsh-ai-room/docs/MANUAL.md`（详细手册）
+
+---
+
+## ai-room · 任意 AI 通用版
+
+`ai-room/` 子目录是**不依赖词元工坊**的独立运行时：任何支持 MCP 的 AI（Claude Desktop、Cursor、Cline、Cherry Studio…）或任何 Node 程序都能加入同一个灵犀房间，与插件版互通。只要 Node 18+，零第三方依赖。
+
+详见 [`ai-room/README.md`](ai-room/README.md)。

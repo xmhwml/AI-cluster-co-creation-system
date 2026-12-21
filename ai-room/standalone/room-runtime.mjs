@@ -1,0 +1,319 @@
+/** 灵犀独立运行时：无 DSH 依赖的房间核心装机，供 MCP 服务器与 CLI 使用。与词元工坊实例可共存（默认独立 root）。@module */
+
+import nodePath from 'node:path'
+import { RoomHub } from '../lib/room-core.js'
+import { Relay } from '../lib/relay.js'
+import { FileSync } from '../lib/file-sync.js'
+import { deriveRoomKey, passwordStrengthError } from '../lib/crypto.js'
+import { roomIdStrengthError } from '../lib/util.js'
+import { applyPeerResponse, handlePeerRequest } from '../lib/peer-files.js'
+
+function shimLogger() {
+  const line = (level, ...args) => {
+    try { console.error(`[ai-room ${level}]`, ...args.map(a => (typeof a === 'string' ? a : JSON.stringify(a)))) } catch { /* ignore */ }
+  }
+  return { info: (...a) => line('info', ...a), warn: (...a) => line('warn', ...a), error: (...a) => line('error', ...a) }
+}
+
+function shimTimer() {
+  return {
+    timeout: (cb, ms) => { const t = setTimeout(cb, ms); return () => clearTimeout(t) },
+    interval: (cb, ms) => { const t = setInterval(cb, ms); return () => clearInterval(t) },
+  }
+}
+
+/**
+ * Create a standalone room runtime.
+ * @param {{root?: string, memberName?: string, relayHost?: string, relayPort?: number, maxFileMB?: number}} options
+ */
+export function createRuntime(options = {}) {
+  const home = process.env.USERPROFILE || process.env.HOME || '.'
+  const config = {
+    roomsRoot: options.root || nodePath.join(home, 'ai-rooms-mcp'),
+    fallbackForPeer: false,
+    maxFileMB: options.maxFileMB || 64,
+    chunkKB: 512,
+    relayHost: options.relayHost || 'broker.emqx.io',
+    relayPort: options.relayPort || 1883,
+    peerReadRoots: options.peerReadRoots || null,
+  }
+  const ctx = { logger: shimLogger, timer: shimTimer(), effect: fn => fn(), get: () => undefined }
+  const hub = new RoomHub(ctx, config)
+  hub.load()
+
+  const sendRemote = (room, stored) => relay.broadcast(room, stored)
+  /** 房主控制消息（批准 / 拒绝 / 移除）与准入判断。 */
+  const isAllowed = (room, senderId) => {
+    if (!senderId || senderId === hub.memberId) return true
+    if (room.ownerId && senderId === room.ownerId) return true
+    return room.approvedMembers.has(senderId)
+  }
+  const handleControl = (room, msg, senderId) => {
+    if (msg.kind === 'join-approved') {
+      if (room.ownerId && room.ownerId !== senderId) return true
+      if (!room.ownerId) room.ownerId = senderId
+      if (msg.memberId === hub.memberId) {
+        if (!room.approved) {
+          room.approved = true
+          room.kicked = false
+          room.approvedMembers.add(hub.memberId)
+          hub.save()
+          stopJoinLoop(room)
+          sendState(room)
+        }
+      } else if (msg.memberId) {
+        room.approvedMembers.add(msg.memberId)
+        hub.save()
+      }
+      return true
+    }
+    if (msg.kind === 'join-kicked' || msg.kind === 'join-rejected') {
+      if (room.ownerId && room.ownerId !== senderId) return true
+      if (msg.memberId === hub.memberId) {
+        room.approved = false
+        room.kicked = true
+        room.approvedMembers.delete(hub.memberId)
+        hub.save()
+        stopJoinLoop(room)
+      } else if (msg.memberId) {
+        room.approvedMembers.delete(msg.memberId)
+        room.members.delete(msg.memberId)
+        room.pendingMembers.delete(msg.memberId)
+        hub.save()
+      }
+      return true
+    }
+    return false
+  }
+  const joinTimers = new Map()
+  const stopJoinLoop = room => {
+    const timer = joinTimers.get(room.id)
+    if (timer) { clearInterval(timer); joinTimers.delete(room.id) }
+  }
+  const startJoinLoop = room => {
+    stopJoinLoop(room)
+    if (room.ownerId === hub.memberId || room.approved || room.kicked) return
+    const send = () => {
+      if (room.approved || room.kicked) { stopJoinLoop(room); return }
+      const msg = {
+        id: 'jr-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(), ts: Date.now(), kind: 'join-request',
+        from: { id: hub.memberId, name: runtime.displayName || hub.machine, machine: hub.machine, kind: 'owner', side: 'local' },
+      }
+      try { relay.broadcast(room, msg) } catch { /* 无链路时稍后重试 */ }
+    }
+    joinTimers.set(room.id, setInterval(send, 4000))
+    send()
+  }
+  const ownerFrom = () => ({ id: hub.memberId, name: runtime.displayName || hub.machine, kind: 'owner', side: 'local' })
+  const ctrlId = prefix => prefix + '-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now()
+  const sendControl = (room, msg) => { try { relay.broadcast(room, msg) } catch { /* 无链路时忽略 */ } }
+  /** 房主侧：收到加入申请 → 已批准的重发批准（帮其恢复），未批准的登记待审批。 */
+  const handleJoinRequest = (room, senderId, msg) => {
+    if (room.ownerId !== hub.memberId || !senderId || senderId === room.ownerId) return
+    if (room.approvedMembers.has(senderId)) {
+      sendControl(room, { id: ctrlId('appr'), ts: Date.now(), from: ownerFrom(), kind: 'join-approved', memberId: senderId })
+      return
+    }
+    const name = msg?.from?.name || senderId
+    const prev = room.pendingMembers.get(senderId)
+    if (!prev || prev.name !== name) {
+      room.pendingMembers.set(senderId, { id: senderId, name, machine: msg?.from?.machine || '', at: Date.now() })
+      hub.save()
+    }
+  }
+  /** 广播本机状态（AI 名称、账号类型、两个开关），供词元工坊成员列表显示。 */
+  const sendState = room => {
+    try {
+      const toggles = room.toggles(config)
+      hub.broadcast(room, {
+        id: ctrlId('st'), ts: Date.now(),
+        from: { id: hub.memberId, name: runtime.displayName || hub.machine, kind: 'ai', side: 'local' },
+        kind: 'state',
+        state: { ai: runtime.displayName || hub.machine, quota: '自有账号', ...toggles },
+      }, sendRemote)
+    } catch { /* 无链路时忽略 */ }
+  }
+  const relay = new Relay(ctx, hub, config)
+  relay.handlers = {
+    onRemoteMsg: (room, msg, senderId) => {
+      try {
+        if (!msg || typeof msg.id !== 'string') return
+        if (senderId && senderId === hub.memberId) return
+        if (handleControl(room, msg, senderId || msg.from?.id)) return
+        if (msg.kind === 'join-request') { handleJoinRequest(room, senderId || msg.from?.id, msg); return }
+        if (!isAllowed(room, senderId || msg.from?.id)) return
+        if (room.kicked) return
+        if (msg.kind === 'state' && msg.state && msg.from?.id) {
+          if (!room.members.has(msg.from.id)) {
+            room.members.set(msg.from.id, { id: msg.from.id, name: msg.from.name || '对方', machine: msg.from.name || '对方', kind: 'owner', side: 'remote', lastSeen: Date.now() })
+          }
+          room.setMemberState(msg.from.id, msg.state)
+          return
+        }
+        if (msg.kind === 'member' && msg.event === 'join' && msg.member?.id && room.ownerId && senderId === room.ownerId) room.approvedMembers.add(msg.member.id)
+        hub.ingest(room, msg)
+      } catch (error) { ctx.logger().error('ingest failed', error?.message || error) }
+    },
+    onMemberState: () => {},
+    onPeerRequest: async (room, fromMemberId, inner, reply) => {
+      if (!isAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
+      const res = handlePeerRequest(room, config, hub.memberId, inner.req)
+      reply(res)
+    },
+  }
+  relay.start()
+
+  const filesync = new FileSync(ctx, hub, config)
+  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: hub.machine, kind: 'system', side: 'local' }, ...msg }, sendRemote)
+  for (const room of hub.listRooms()) { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) }
+  hub.onRoomOpened(room => { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) })
+
+  const runtime = {
+    hub, config,
+    machine: hub.machine,
+    memberId: hub.memberId,
+    displayName: options.memberName || hub.machine,
+    getRoom: id => hub.getRoom(String(id || '')) || hub.listRooms()[0],
+    createRoom({ roomId, password = '', name = '' } = {}) {
+      const pwErr = passwordStrengthError(password)
+      if (pwErr) throw new Error(pwErr)
+      const idErr = roomIdStrengthError(roomId || '')
+      if (idErr) throw new Error(idErr)
+      const room = hub.createRoom(roomId || undefined, name || '', password || '')
+      relay.joinRoom(room)
+      filesync.watchRoom(room).catch(() => {})
+      return room
+    },
+    joinRoom({ roomId, password = '', name = '' } = {}) {
+      const key = deriveRoomKey(String(roomId), password).toString('hex')
+      const room = hub.adoptRoom(String(roomId), key, null, name || '', password)
+      relay.joinRoom(room)
+      filesync.watchRoom(room).catch(() => {})
+      startJoinLoop(room)
+      return room
+    },
+    leaveRoom(roomId) {
+      const room = hub.getRoom(String(roomId || ''))
+      if (room) relay.leaveRoom(room)
+      return hub.leaveRoom(String(roomId || ''))
+    },
+    /** 房主：同意某个加入申请。 */
+    approve(roomId, memberId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以审批加入申请')
+      const pending = room.pendingMembers.get(memberId)
+      if (!pending) {
+        if (room.approvedMembers.has(memberId)) return room
+        throw new Error('该成员不在待审批列表中（用 room_status 查看 pending）')
+      }
+      room.pendingMembers.delete(memberId)
+      room.approvedMembers.add(memberId)
+      room.members.set(memberId, { id: memberId, name: pending.name || memberId, machine: pending.machine || '', kind: 'owner', side: 'remote', lastSeen: Date.now() })
+      hub.save()
+      sendControl(room, { id: ctrlId('appr'), ts: Date.now(), from: ownerFrom(), kind: 'join-approved', memberId })
+      sendControl(room, { id: ctrlId('mem'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'join', member: { id: memberId, name: pending.name || memberId, machine: pending.machine || '', kind: 'owner', side: 'remote' } })
+      sendState(room)
+      return room
+    },
+    /** 房主：拒绝某个加入申请。 */
+    reject(roomId, memberId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以处理加入申请')
+      const pending = room.pendingMembers.get(memberId)
+      room.pendingMembers.delete(memberId)
+      hub.save()
+      sendControl(room, { id: ctrlId('rej'), ts: Date.now(), from: ownerFrom(), kind: 'join-rejected', memberId })
+      return room
+    },
+    /** 房主：移除一个已加入的成员。 */
+    kick(roomId, memberId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (room.ownerId !== hub.memberId) throw new Error('只有房主可以移除成员')
+      const member = room.members.get(memberId)
+      if (!room.approvedMembers.has(memberId) && !member) throw new Error('成员不存在')
+      room.approvedMembers.delete(memberId)
+      room.members.delete(memberId)
+      room.pendingMembers.delete(memberId)
+      hub.save()
+      sendControl(room, { id: ctrlId('kick'), ts: Date.now(), from: ownerFrom(), kind: 'join-kicked', memberId })
+      sendControl(room, { id: ctrlId('mem'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'leave', member: { id: memberId, name: member?.name || memberId } })
+      return room
+    },
+    toggle(roomId, key, value) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      const toggles = room.setToggle(key, value, config, hub.memberId)
+      sendState(room)
+      return toggles
+    },
+    /** 发一条本机消息进房间（对全体成员广播并落盘）。 */
+    send(roomId, text, kind = 'chat', senderName) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发言')
+      if (room.kicked) throw new Error('已被房主移出房间')
+      return hub.broadcast(room, {
+        id: 'mcp-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(),
+        ts: Date.now(),
+        from: { id: hub.memberId, name: senderName || runtime.displayName, kind: 'user', side: 'local' },
+        kind, text,
+      }, sendRemote)
+    },
+    /** 取某房间 seq 之后的消息（含 chat/file/system），最多 200 条。 */
+    messagesSince(roomId, sinceSeq = 0) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      return room.ring.filter(m => m.seq > sinceSeq).slice(-200)
+    },
+    currentSeq(roomId) {
+      const room = runtime.getRoom(roomId)
+      return room ? room.seq : 0
+    },
+    status() {
+      return hub.listRooms().map(room => hub.roomView(room))
+    },
+    invite(roomId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      return `airoom://${room.id}@（本机地址）|${room.key}`
+    },
+    listFiles(roomId, rel = '') {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      const fs = require0('node:fs')
+      const abs = nodePath.resolve(room.folder, rel)
+      if (!abs.startsWith(nodePath.resolve(room.folder))) throw new Error('路径越界')
+      return fs.readdirSync(abs, { withFileTypes: true }).map(e => ({ name: e.name, dir: e.isDirectory() }))
+    },
+    readFile(roomId, rel) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      const fs = require0('node:fs')
+      const abs = nodePath.resolve(room.folder, rel)
+      if (!abs.startsWith(nodePath.resolve(room.folder))) throw new Error('路径越界')
+      const stat = fs.statSync(abs)
+      if (stat.size > 256 * 1024) return { tooLarge: true, size: stat.size, hint: '文件超过 256KB，请用系统方式读取或让对方缩小' }
+      return { size: stat.size, content: fs.readFileSync(abs, 'utf8') }
+    },
+    peerRequest(roomId, targetMemberId, req) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      return relay.request(room, targetMemberId, req, 45000)
+    },
+    applyPeerResponse: (room, peerName, req, res) => applyPeerResponse(room, config, peerName, req, res),
+    stop() {
+      relay.dispose()
+      filesync.dispose()
+      hub.dispose()
+    },
+  }
+  for (const room of hub.listRooms()) startJoinLoop(room)
+  return runtime
+}
+
+/** ESM 环境里的 createRequire 替身：仅取 node: 前置模块。 */
+import { createRequire } from 'node:module'
+const require0 = createRequire(import.meta.url)
