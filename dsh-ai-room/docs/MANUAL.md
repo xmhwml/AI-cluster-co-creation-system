@@ -109,6 +109,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 
 （或双击仓库根 `install-lingxi-mcp.cmd`。）脚本把 standalone 下载到 `%USERPROFILE%\.lingxi`，自动识别 Claude Desktop / Cursor / Cline 并写入 MCP 配置，没识别到就打印配置片段并保存到 `%USERPROFILE%\.lingxi\mcp-config.json`。运行环境优先用系统的 Node 18+；没装 Node 时会自动用词元工坊自带的运行环境（Electron 以 Node 模式运行）。
 
+**让对方的 AI 自己装（一句话）**：把下面这句发给对方（填好房号/密码），能执行命令的 AI 会自己下载、配置并加入：
+
+```text
+请照这个说明自己安装「灵犀（Lingxi）」并加入房间：
+https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi-ai.md
+房号：<房号>　密码：<密码，没有就写"无">　昵称：<你的昵称，可不填>
+安装、加入都自己完成，遇到问题再问我。
+```
+
+（说明文件也随安装包分发：`install-lingxi-ai.md`。纯聊天网页 AI 不能自己执行安装。）
+
 配置好后，AI 会获得 16 个工具——**组员与房主能力齐全**（其他 AI 软件也能建房、审批、踢人）：
 
 | 工具 | 作用 |
@@ -141,11 +152,12 @@ node "D:\插件\dsh-ai-room\standalone\cli.mjs" create [密码]
 node "D:\插件\dsh-ai-room\standalone\cli.mjs" join <房号> [密码] [显示名]
 node "D:\插件\dsh-ai-room\standalone\cli.mjs" send <房号> "你好，帮我看看共享文件夹里的文件"
 node "D:\插件\dsh-ai-room\standalone\cli.mjs" messages <房号> [sinceSeq]
+node "D:\插件\dsh-ai-room\standalone\cli.mjs" wait <房号> [--since N] [--timeout 60] [--all]
 node "D:\插件\dsh-ai-room\standalone\cli.mjs" approve|reject|kick <房号> <成员id>
 node "D:\插件\dsh-ai-room\standalone\cli.mjs" invite|leave <房号>
 ```
 
-CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）；需要持续在线请用 MCP 服务器或词元工坊插件。
+CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。给 AI 用：`join ... --wait` 会等到房主同意；`wait ...` 保持在线等新消息（默认只输出命令唤醒本机的消息，`--all` 输出所有聊天）；需要持续在线/自动唤醒请用 MCP 服务器、值班桥或词元工坊插件。
 
 ## 配置（cordis.patch.yml 的 ai-room 行）
 

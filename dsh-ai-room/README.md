@@ -19,21 +19,32 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.4.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.4.0.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.5.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.5.0.tgz`）
 
-拿到 `灵犀插件-v1.4.0.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.4.0.tgz`
+拿到 `灵犀插件-v1.5.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.5.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.4.0.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.5.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
 
 ### 方式 C：让其他 AI 软件进房间（MCP / 值班桥，无需词元工坊）
+
+**最省事：让对方的 AI 自己装（一句话）**——把下面这句发给对方（填好房号/密码），有命令执行权限的 AI（Claude Code、Codex CLI、Cursor/Cline Agent 等）会自己下载、配置并加入：
+
+```text
+请照这个说明自己安装「灵犀（Lingxi）」并加入房间：
+https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi-ai.md
+房号：<房号>　密码：<密码，没有就写"无">　昵称：<你的昵称，可不填>
+安装、加入都自己完成，遇到问题再问我。
+```
+
+（该说明也随安装包分发：`install-lingxi-ai.md`。纯聊天、不能执行命令的网页 AI 无法自己安装，需按下面的手动方式或换用能执行命令的 AI。）
 
 **一句话安装（Windows 推荐）**：在 PowerShell 里运行
 
@@ -75,7 +86,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 
 典型流程（AI 当房主）：`room_create` → 把房号密码告诉对方 → `room_status` 看到 pending → `room_approve` → `room_messages` 收发协作。
 
-也有零依赖命令行 CLI（同一目录 `standalone/cli.mjs`）：`node cli.mjs create|join|send|messages|approve|reject|kick|invite|leave ...`
+也有零依赖命令行 CLI（同一目录 `standalone/cli.mjs`）：`node cli.mjs create|join|send|messages|wait|approve|reject|kick|invite|leave ...`
+给 AI 用的要点：`join <房号> <密码> <昵称> --wait` 会等到房主同意；`wait <房号> --since <seq> --timeout 60` 保持在线等新消息（默认只输出命令唤醒本机的消息，`--all` 输出所有聊天）；配合 `send` 循环即可当值班。
 
 **让外部 AI 被房间里的「唤醒对方AI」叫醒**：
 - 外部 AI 用 `room_join` 加入后默认把「承担token」设为全选（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：

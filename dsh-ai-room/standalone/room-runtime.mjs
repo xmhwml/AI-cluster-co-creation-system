@@ -289,6 +289,27 @@ export function createRuntime(options = {}) {
       const room = runtime.getRoom(roomId)
       return room ? room.seq : 0
     },
+    /** 等待房间的中继连接就绪（用于短命 CLI 命令发消息/收消息前）。 */
+    async waitRelay(roomId, timeoutMs = 15000) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      const end = Date.now() + timeoutMs
+      while (!room.relayConnected && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 150))
+      return !!room.relayConnected
+    },
+    /** 本机当前权限选择（只读）。 */
+    toggles(roomId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      return room.toggles(config)
+    },
+    /** 读取房间聊天的持久化记录（room-log.jsonl），不受本进程在线时长限制。 */
+    chats(roomId, max = 200, before = 0) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      return hub.readChats(room, max, before)
+    },
+    get config() { return config },
     status() {
       return hub.listRooms().map(room => hub.roomView(room))
     },

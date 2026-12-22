@@ -20,6 +20,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `tool-scope-test.mjs` | 房间工具只挂到房间会话 Agent；普通 Agent 不接收；离开房间时移除；重复同步幂等 | 6/6 |
 | `bridge-test.mjs` | 值班桥/外部 AI：命令唤醒判定（wake + bearToken）、上下文提示词、外部命令 stdin/stdout、MCP sampling 自动应答、standalone AI/用户消息区分 | 19/19 |
 | `mcp-sampling-e2e.mjs` | 端到端（需中继）：外部 MCP 客户端声明 sampling → 加入房间 → 被唤醒 → 自动用客户端模型回答并回房间 | 通过 |
+| `cli-agent-e2e.mjs` | 端到端（需中继）：不用 MCP 的 AI 用 CLI 自助加入（`join --wait` 等房主同意）→ `send` → `wait` 收唤醒 → `messages` 读持久化记录 | 7/7 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
 
 ## 手动联调脚本
