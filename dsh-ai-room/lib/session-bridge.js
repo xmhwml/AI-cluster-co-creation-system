@@ -5,7 +5,7 @@
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
-import { selectorAllows } from './permissions.js'
+import { selectorAllows, selectorTargetIds } from './permissions.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -505,15 +505,7 @@ export class SessionBridge {
 
   /** 本机「唤醒对方AI」选择器 → 本条消息要唤醒的成员 id 列表（不含本机）。 */
   wakeTargets(room) {
-    const sel = room.toggles?.(this.config)?.wake
-    if (!sel || sel === 'none') return []
-    const ids = []
-    for (const member of room.members.values()) {
-      if (member && member.id && member.id !== this.hub.memberId) ids.push(member.id)
-    }
-    if (sel === 'all' || sel === 'others') return ids
-    if (sel.startsWith('member:')) { const id = sel.slice(7); return ids.includes(id) ? [id] : [] }
-    return []
+    return selectorTargetIds(room.toggles?.(this.config)?.wake, room.members.values(), this.hub.memberId)
   }
 
   /** 缓存对方 AI 的输出，等本机 AI 下一次被唤醒时一起带入（不单独唤醒）。 */

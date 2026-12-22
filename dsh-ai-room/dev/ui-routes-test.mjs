@@ -10,7 +10,7 @@ const room = {
     ['m-me', { id: 'm-me', name: '我', kind: 'owner', side: 'local' }],
     ['m-peer', { id: 'm-peer', name: 'Peer', kind: 'owner', side: 'remote' }],
   ]),
-  toggles: () => ({ wake: 'all', bearToken: 'none', allowPeerRead: 'others', readScope: 'computer' }),
+  toggles: () => ({ wake: 'all', bearToken: 'none', allowPeerRead: 'all', readScope: 'computer' }),
 }
 const actions = {
   createRoom: async (arg) => { calls.push(['createRoom', arg]); return room },
@@ -109,8 +109,8 @@ check('POST leave calls leaveRoom', r.status === 200 && r.json.ok === true && la
 r = await call('POST', '/ai-room-ui/name', { name: '  测试昵称  ' })
 check('POST name calls setName trimmed', r.status === 200 && r.json.ok && r.json.name === '测试昵称' && lastCall()[0] === 'setName' && lastCall()[1] === '  测试昵称  ', JSON.stringify(lastCall()))
 
-r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'wake', value: 'member:m-peer' })
-check('POST toggle passes selector value through', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'wake' && lastCall()[2] === 'member:m-peer', JSON.stringify(lastCall()))
+r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'wake', value: 'members:m-peer,m-peer2' })
+check('POST toggle passes selector value through', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'wake' && lastCall()[2] === 'members:m-peer,m-peer2', JSON.stringify(lastCall()))
 
 r = await call('POST', '/ai-room-ui/invite', { roomId: 'KXANSWSAQ4' })
 check('POST invite returns airoom invite', r.status === 200 && typeof r.json.invite === 'string' && r.json.invite.startsWith('airoom://KXANSWSAQ4@') && r.json.invite.endsWith('|khex'), JSON.stringify(r.json))

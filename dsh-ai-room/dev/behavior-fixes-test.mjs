@@ -30,7 +30,7 @@ const outside = nodePath.join(root, 'outside.txt')
 nodeFs.mkdirSync(nodePath.join(roomFolder, 'sub'), { recursive: true })
 nodeFs.writeFileSync(nodePath.join(roomFolder, 'sub', 'a.txt'), 'inside')
 nodeFs.writeFileSync(outside, 'secret')
-const room = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'member:m-peer', readScope: 'workspace' }) }
+const room = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'members:m-peer', readScope: 'workspace' }) }
 const config = { peerReadRoots: [root] }
 const list = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-peer')
 check('peer root listing is only the shared folder', list.ok && list.roots.length === 1 && nodePath.resolve(list.roots[0]) === nodePath.resolve(roomFolder), JSON.stringify(list.roots))
@@ -42,7 +42,11 @@ check('peer request outside shared folder denied', denied.ok === false, JSON.str
 const stranger = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-stranger')
 check('peer not selected by allowPeerRead is denied', stranger.ok === false, JSON.stringify(stranger))
 const rejectedPeer = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-other')
-check('member selector only allows the chosen peer', rejectedPeer.ok === false, JSON.stringify(rejectedPeer))
+check('members selector only allows the chosen peer', rejectedPeer.ok === false, JSON.stringify(rejectedPeer))
+const multiRoom = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'members:m-peer,m-other', readScope: 'workspace' }) }
+check('multi-select allows every chosen user', handlePeerRequest(multiRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-peer').ok === true && handlePeerRequest(multiRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-other').ok === true && handlePeerRequest(multiRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-stranger').ok === false)
+const legacyRoom = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'member:m-peer', readScope: 'workspace' }) }
+check('legacy single-member selector still works', handlePeerRequest(legacyRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-peer').ok === true && handlePeerRequest(legacyRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-other').ok === false)
 const computerRoom = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'all', readScope: 'computer' }) }
 check('computer scope resolves absolute paths outside shared folder', resolveAllowed(computerRoom, config, outside, { scope: 'computer' }) === nodePath.resolve(outside))
 const outsideRead = handlePeerRequest(computerRoom, config, 'm-me', { mode: 'read', path: outside }, 'm-peer')
@@ -131,10 +135,10 @@ await bridge.admitInbound(room2, { id: 'q-in-5', kind: 'chat', from: { id: 'm-ot
 await new Promise(r => setTimeout(r, 60))
 check('peer AI output is cached as context, not prompted', prompts.length === beforeNoAuto + 1 && Array.isArray(room2._peerAiContext) && room2._peerAiContext.some(x => x.includes('对方 AI 的回答')), JSON.stringify(room2._peerAiContext))
 room2._deferredPrompts = []
-room2.toggles = () => ({ wake: 'all', bearToken: 'member:m-other', allowPeerRead: 'none', readScope: 'workspace' })
+room2.toggles = () => ({ wake: 'all', bearToken: 'members:m-other', allowPeerRead: 'none', readScope: 'workspace' })
 await bridge.admitInbound(room2, { id: 'q-in-6', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '带上下文的唤醒消息' })
 await new Promise(r => setTimeout(r, 80))
-check('member selector for bearToken wakes the local AI and carries peer AI context', prompts.length === beforeNoAuto + 2 && prompts[prompts.length - 1].content[0].text.includes('对方 AI 的回答') && prompts[prompts.length - 1].content[0].text.includes('带上下文的唤醒消息'), JSON.stringify(prompts.slice(-1)))
+check('members selector for bearToken wakes the local AI and carries peer AI context', prompts.length === beforeNoAuto + 2 && prompts[prompts.length - 1].content[0].text.includes('对方 AI 的回答') && prompts[prompts.length - 1].content[0].text.includes('带上下文的唤醒消息'), JSON.stringify(prompts.slice(-1)))
 
 // 3c) 唤醒目标解析
 const wakeRoom = new Room('room-wake', 'k', roomFolder, {})
@@ -146,11 +150,21 @@ const wakeBridge = new SessionBridge({ logger: () => ({ info() {}, warn() {}, er
 wakeRoom.localToggles = { wake: 'none' }
 check('wake=none resolves to no targets', wakeBridge.wakeTargets(wakeRoom).length === 0)
 wakeRoom.localToggles = { wake: 'others' }
-check('wake=others resolves to all peers', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
+check('legacy wake=others resolves to all peers', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
 wakeRoom.localToggles = { wake: 'all' }
 check('wake=all resolves to all peers', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
+wakeRoom.localToggles = { wake: 'members:m-b' }
+check('wake=members resolves to that one peer', JSON.stringify(wakeBridge.wakeTargets(wakeRoom)) === JSON.stringify(['m-b']))
+wakeRoom.localToggles = { wake: 'members:m-a,m-b' }
+check('wake=members with several ids resolves to all of them', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
+wakeRoom.localToggles = { wake: 'members:m-a,m-missing' }
+check('wake=members ignores ids that are not in the room', JSON.stringify(wakeBridge.wakeTargets(wakeRoom)) === JSON.stringify(['m-a']))
 wakeRoom.localToggles = { wake: 'member:m-b' }
-check('wake=member resolves to that one peer', JSON.stringify(wakeBridge.wakeTargets(wakeRoom)) === JSON.stringify(['m-b']))
+check('legacy wake=member still resolves', JSON.stringify(wakeBridge.wakeTargets(wakeRoom)) === JSON.stringify(['m-b']))
+const multiToggle = new Room('room-multi', 'k', roomFolder, {})
+const togglesAfter = multiToggle.setToggle('wake', 'members:m-a,m-b', {}, 'm-me')
+check('setToggle stores multi-select members', togglesAfter.wake === 'members:m-a,m-b', JSON.stringify(togglesAfter))
+check('setToggle reduces an empty selection to none', multiToggle.setToggle('wake', 'members:', {}, 'm-me').wake === 'none')
 
 const imported = await bridge.importConversation(room2, 's-src', 's1')
 const importText = prompts[prompts.length - 1].content[0].text

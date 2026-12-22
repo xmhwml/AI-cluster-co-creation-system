@@ -489,6 +489,13 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       .lx-perm-opt-desc { font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-tertiary, #666); }
       .lx-perm-opt-mark { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--dsw-alias-state-business-primary, #4d6bfe); }
       .lx-perm-group { margin: 4px 0 0; font-size: 11.5px; font-weight: 600; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-perm-members { display: flex; flex-direction: column; gap: 6px; }
+      .lx-perm-member { box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .06)); border-radius: 10px; font-size: 13px; color: var(--dsw-alias-label-primary, inherit); cursor: pointer; transition: background .15s, border-color .15s; }
+      .lx-perm-member:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .06)); }
+      .lx-perm-member-on { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 45%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 9%, transparent); }
+      .lx-perm-member input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--dsw-alias-state-business-primary, #4d6bfe); cursor: pointer; }
+      .lx-perm-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lx-perm-empty { padding: 4px 2px; font-size: 12px; color: var(--dsw-alias-label-tertiary, #666); }
       .lx-modal { box-sizing: border-box; width: min(400px, calc(100vw - 32px)); max-width: none; max-height: min(86vh, 760px); margin: auto; padding: 0; border: 0; border-radius: var(--dsw-radius-panel, 16px); background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, #fff)); color: var(--dsw-alias-label-primary, inherit); font: inherit; box-shadow: var(--dsw-elevation-prominent, 0 16px 48px rgba(0, 0, 0, .28)); overflow: hidden; }
       .lx-modal::backdrop { background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, .32)); backdrop-filter: var(--dsw-mask-blur, blur(4px)); }
       .lx-modal[open] { animation: lx-modal-in .16s ease-out; }
@@ -509,15 +516,15 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     const PERM_SPECS = {
       wake: {
         name: '唤醒对方AI',
-        desc: '发送消息时，唤醒哪些对方 AI 来处理这条消息（默认无：只同步显示，不唤醒对方 AI）。',
+        desc: '发送消息时，唤醒哪些对方 AI 来处理这条消息。默认无：只同步显示，不唤醒对方 AI；「各个用户」可多选，选谁就对谁生效。',
       },
       bearToken: {
         name: '承担token',
-        desc: '允许哪些对方 AI 的命令唤醒本机 AI，由你承担这些调用的 token 消耗。',
+        desc: '允许哪些对方 AI 的命令唤醒本机 AI，由你承担这些调用的 token 消耗。「各个用户」可多选，选谁就对谁生效。',
       },
       allowPeerRead: {
         name: '允许读文件',
-        desc: '允许哪些对方 AI 读取本机文件；可读取的范围由「可读取类型」决定。',
+        desc: '允许哪些对方 AI 读取本机文件；可读取的范围由「可读取类型」决定。「各个用户」可多选，选谁就对谁生效。',
       },
       readScope: {
         name: '可读取类型',
@@ -525,16 +532,22 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       },
     }
 
-    function permValueLabel(key, value, members) {
+    /** 选择器里勾选的成员 id（'all' / 旧 'others' 返回全部成员；'members:a,b' 返回勾选的；其余为空）。 */
+    function permPicked(value, peers) {
+      if (value === 'all' || value === 'others') return (peers || []).map(m => m.id)
+      if (typeof value === 'string' && value.startsWith('members:')) return value.slice(8).split(',').filter(Boolean)
+      if (typeof value === 'string' && value.startsWith('member:')) return [value.slice(7)].filter(Boolean)
+      return []
+    }
+    function permValueLabel(key, value, peers) {
       if (key === 'readScope') return value === 'computer' ? '整台电脑' : '共享工作区'
-      if (value === 'others') return '其他人AI'
-      if (value === 'all') return '全选'
-      if (typeof value === 'string' && value.startsWith('member:')) {
-        const id = value.slice(7)
-        const found = (members || []).find(m => m.id === id)
-        return '某人AI（' + (found ? (found.name || '成员') : '未知成员') + '）'
-      }
-      return '无'
+      if (value === 'all' || value === 'others') return '全选'
+      const ids = permPicked(value, peers)
+      const names = ids.map(id => {
+        const found = (peers || []).find(m => m.id === id)
+        return found ? (found.name || id) : '未知成员'
+      })
+      return names.length ? names.join('、') : '无'
     }
 
     /** 四个权限选择器：chip 点击后弹小 dialog，选项与 DSH 原生权限选择同风格。 */
@@ -547,9 +560,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         if (busy) return
         try { onSet(key, value) } catch { /* ignore */ }
       }
-      const optionButton = (key, value, label, desc) => {
-        const active = (t[key] || (key === 'readScope' ? 'workspace' : 'none')) === value
-        return h('button', {
+      const optionButton = (key, value, label, desc, active) => h('button', {
           key: key + ':' + value, type: 'button', className: 'lx-perm-opt',
           'aria-pressed': active, disabled: busy === true,
           onClick: () => choose(key, value),
@@ -557,25 +568,45 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h('span', null,
             h('span', null, label),
             desc ? h('span', { className: 'lx-perm-opt-desc' }, ' ' + desc) : null),
-          active ? h('span', { className: 'lx-perm-opt-mark' }, '当前') : null)
+          active ? h('span', { className: 'lx-perm-opt-mark' }, '当前') : null);
+      /** 勾选/取消某个用户（多选）；全选时从全体开始减，取消完变「无」。 */
+      const toggleMember = (key, id) => {
+        if (busy) return
+        const current = permPicked(t[key], peers)
+        const next = current.includes(id) ? current.filter(x => x !== id) : [...current, id]
+        const value = next.length === 0 ? 'none' : peers.every(m => next.includes(m.id)) ? 'all' : 'members:' + next.join(',')
+        try { onSet(key, value) } catch { /* ignore */ }
       }
       const selectorBody = key => {
         const spec = PERM_SPECS[key]
+        const picked = permPicked(t[key], peers)
+        const allActive = t[key] === 'all' || t[key] === 'others'
+        const noneActive = picked.length === 0
         return [
           h('p', { className: 'lx-modal-desc' }, spec.desc),
-          optionButton(key, 'none', '无', '谁都不选'),
-          h('div', { className: 'lx-perm-group' }, '某人AI'),
-          ...peers.map(m => optionButton(key, 'member:' + m.id, '某人AI（' + (m.name || m.id) + '）', m.kind === 'ai' ? 'AI' : '')),
-          optionButton(key, 'others', '其他人AI', '除本机外的全部成员'),
-          optionButton(key, 'all', '全选', '房间内全部成员'),
+          optionButton(key, 'none', '无', '谁都不选', noneActive),
+          optionButton(key, 'all', '全选', '房间内全部成员', allActive),
+          h('div', { className: 'lx-perm-group' }, '各个用户（可多选，选谁就对谁生效）'),
+          peers.length === 0
+            ? h('div', { className: 'lx-perm-empty' }, '房间里还没有其他用户')
+            : h('div', { className: 'lx-perm-members' }, peers.map(m => h('label', {
+                key: key + ':' + m.id,
+                className: 'lx-perm-member' + (picked.includes(m.id) ? ' lx-perm-member-on' : ''),
+              },
+                h('input', {
+                  type: 'checkbox', checked: picked.includes(m.id), disabled: busy === true,
+                  onChange: () => toggleMember(key, m.id),
+                }),
+                h('span', { className: 'lx-perm-member-name' }, m.name || m.id),
+                m.kind === 'ai' ? h('span', { className: 'lx-perm-opt-desc' }, 'AI') : null))),
         ]
       }
       const scopeBody = () => {
         const spec = PERM_SPECS.readScope
         return [
           h('p', { className: 'lx-modal-desc' }, spec.desc),
-          optionButton('readScope', 'workspace', '共享工作区', '只能读取房间共享文件夹'),
-          optionButton('readScope', 'computer', '整台电脑', '可读取这台电脑上的全部文件'),
+          optionButton('readScope', 'workspace', '共享工作区', '只能读取房间共享文件夹', t.readScope !== 'computer'),
+          optionButton('readScope', 'computer', '整台电脑', '可读取这台电脑上的全部文件', t.readScope === 'computer'),
         ]
       }
       return h('div', { className: 'lx-perm-row' },

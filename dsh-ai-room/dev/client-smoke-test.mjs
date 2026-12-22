@@ -123,7 +123,7 @@ const fakeState = {
       localSessionId: 'session-a', workspaceId: 'ws-1', sessions: ['session-a', 'session-b'],
       quotaOk: true, relay: true, isOwner: true, ownerId: 'm-me', approved: true, kicked: false,
       pending: [{ id: 'm-peer', name: 'PeerName', machine: 'mock-machine' }],
-      toggles: { wake: 'all', bearToken: 'member:m-peer', allowPeerRead: 'others', readScope: 'computer' },
+      toggles: { wake: 'all', bearToken: 'members:m-peer', allowPeerRead: 'all', readScope: 'computer' },
       peers: [], members: [
         { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', bearToken: 'all', allowPeerRead: 'all' },
         { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
@@ -150,7 +150,7 @@ try {
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 in the header row', text.includes('复制房间信息') && text.includes('复制邀请串') && text.indexOf('复制房间信息') < text.indexOf('共享文件夹：'), text.slice(0, 500))
-  check('RoomCard exposes the four permission selectors', text.includes('唤醒对方AI') && text.includes('承担token') && text.includes('允许读文件') && text.includes('可读取类型') && text.includes('全选') && text.includes('某人AI（PeerName）') && text.includes('其他人AI') && text.includes('整台电脑'), text.slice(0, 600))
+  check('RoomCard exposes the four permission selectors with 无/各个用户/全选', text.includes('唤醒对方AI') && text.includes('承担token') && text.includes('允许读文件') && text.includes('可读取类型') && text.includes('全选') && text.includes('各个用户（可多选，选谁就对谁生效）') && text.includes('PeerName') && text.includes('整台电脑'), text.slice(0, 600))
   check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
   const tree = renderPanelTree([fakeState])
@@ -170,17 +170,18 @@ try {
   const composer = registered['conversation.input.left']
   const composerRoom = {
     roomId: 'KXANSWSAQ4', name: '', myMemberId: 'm-me',
-    toggles: { wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
+    toggles: { wake: 'members:m-peer,m-peer2', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
     members: [
       { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' },
       { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
+      { id: 'm-peer2', name: 'PeerTwo', kind: 'ai', side: 'remote' },
     ],
   }
   beginHooks([composerRoom])
   texts = []
   walk(composer({ sessionId: 'session-a' }))
   const permText = texts.join(' ')
-  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('可读取类型') && permText.includes('无') && permText.includes('共享工作区') && permText.includes('全选') && permText.includes('某人AI（PeerName）'), permText.slice(0, 600))
+  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('可读取类型') && permText.includes('无') && permText.includes('共享工作区') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
   beginHooks([null])
   const none = composer({ sessionId: 'session-x' })
   check('composer permission selectors render nothing outside rooms', none === null, String(none))

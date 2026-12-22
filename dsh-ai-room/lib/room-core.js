@@ -63,7 +63,7 @@ export class Room {
     }
   }
 
-  /** 本机权限选择（缺省回落到全局配置）：无 / 某人AI / 其他人AI / 全选。 */
+  /** 本机权限选择（缺省回落到全局配置）：无 / 各个用户（可多选）/ 全选。 */
   toggles(config) {
     const c = config || {}
     return {

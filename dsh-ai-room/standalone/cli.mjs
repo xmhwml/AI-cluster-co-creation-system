@@ -8,7 +8,7 @@
  *   node standalone/cli.mjs messages <房号> [sinceSeq]
  *   node standalone/cli.mjs files <房号> [子路径]
  *   node standalone/cli.mjs read <房号> <相对路径>
- *   node standalone/cli.mjs toggle <房号> <wake|bearToken|allowPeerRead|readScope> <none|others|all|member:<id>|workspace|computer>
+ *   node standalone/cli.mjs toggle <房号> <wake|bearToken|allowPeerRead|readScope> <none|all|members:<id,id>|workspace|computer>
  *   node standalone/cli.mjs approve <房号> <成员id>   （房主同意加入申请）
  *   node standalone/cli.mjs reject <房号> <成员id>    （房主拒绝加入申请）
  *   node standalone/cli.mjs kick <房号> <成员id>      （房主移除成员）

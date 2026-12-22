@@ -44,7 +44,7 @@
 
 ## 四个权限选择（输入框下方；面板房间详情同步可改）
 
-每个选择器的选项都是：**无 / 某人AI / 其他人AI / 全选**（「某人AI」会列出房间里的其他成员供选）。
+每个选择器的选项都是：**无 / 各个用户（可多选）/ 全选**（「各个用户」会列出房间里的全部其他成员，勾选谁就对谁生效，可多选）。
 
 | 选择器 | 作用 |
 |---|---|
@@ -110,7 +110,7 @@
 | `room_messages` | 拉取新消息（按 `since_seq` 增量，轮询间隔建议 5–15 秒） |
 | `room_files_list` / `room_files_read` | 读房间共享文件夹（本机副本） |
 | `room_peer_list` / `room_peer_read` | 读对方电脑允许范围内的文件（对方须在「允许读文件」里选中你；范围由「可读取类型」决定） |
-| `room_toggle` | 设置本机权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`；值为 `none` / `others` / `all` / `member:<成员id>`，`readScope` 为 `workspace` / `computer`） |
+| `room_toggle` | 设置本机权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`；值为 `none` / `all` / `members:<成员id,成员id>`，`readScope` 为 `workspace` / `computer`） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
 
@@ -132,7 +132,7 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）；
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `roomsRoot` | `~/ai-rooms` | 共享文件夹根目录 |
-| `wakeForPeer` | `none` | 新房间的「唤醒对方AI」默认值 |
+| `wakeForPeer` | `none` | 新房间的「唤醒对方AI」默认值（`none` / `all` / `members:<成员id,成员id>`） |
 | `bearTokenForPeer` | `none` | 新房间的「承担token」默认值 |
 | `allowPeerReadForPeer` | `none` | 新房间的「允许读文件」默认值 |
 | `peerReadScope` | `workspace` | 新房间的「可读取类型」默认值（`workspace` / `computer`） |

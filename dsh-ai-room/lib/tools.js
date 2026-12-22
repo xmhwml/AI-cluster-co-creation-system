@@ -12,7 +12,7 @@ const PARAMETERS = {
     memberId: { type: 'string', description: '成员 id（approve/reject/kick）。' },
     password: { type: 'string', description: '房间密码（可选）。' },
     toggleKey: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'], description: 'wake 唤醒对方AI；bearToken 承担token；allowPeerRead 允许读文件；readScope 可读取类型。' },
-    toggleValue: { type: 'string', description: '权限选择：none 无 / others 其他人AI / all 全选 / member:<成员id> 某人AI；readScope：workspace 共享工作区 / computer 整台电脑。' },
+    toggleValue: { type: 'string', description: '权限选择：none 无 / all 全选 / members:<成员id,成员id> 各个用户（可多选）；readScope：workspace 共享工作区 / computer 整台电脑。' },
     invite: { type: 'string', description: '邀请串 airoom://房间号@地址|密钥。' },
     origin: { type: 'string', description: '对方 GUI 地址（直连）。' },
     key: { type: 'string', description: '邀请串密钥。' },
