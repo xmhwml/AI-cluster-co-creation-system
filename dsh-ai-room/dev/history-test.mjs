@@ -1,4 +1,4 @@
-/** 桩测试：房间记录同步（不再自动注入 AI 上下文）、交接单生成/读取、当前对话记录读取。 */
+/** 桩测试：房间历史同步（不再自动注入 AI 上下文）、交接单生成/读取、当前对话记录读取。 */
 import { pathToFileURL } from 'node:url'
 import nodePath from 'node:path'
 import nodeFs from 'node:fs'

@@ -224,13 +224,9 @@ window.__ModuleLoader__.load({
       const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
       const [memberId, setMemberId] = React.useState('')
-      const [mode, setMode] = React.useState('session')
       const [sessionLatest, setSessionLatest] = React.useState([])
       const [sessionOlder, setSessionOlder] = React.useState([])
       const [sessionHasMore, setSessionHasMore] = React.useState(false)
-      const [roomLatest, setRoomLatest] = React.useState([])
-      const [roomOlder, setRoomOlder] = React.useState([])
-      const [roomHasMore, setRoomHasMore] = React.useState(false)
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState(false)
@@ -268,52 +264,36 @@ window.__ModuleLoader__.load({
         const timer = setInterval(loadState, 4000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [sessionId])
-      // 当前显示的模式：本对话（默认，只有这个对话自己的记录）/ 房间记录（整个房间的聊天）。
+      // 只显示当前对话自己的记录（不加载整个房间的日志）。
       React.useEffect(() => {
         if (!room || !sessionId) return undefined
         let cancelled = false
         const fetchChat = () => {
-          if (mode === 'session') {
-            api('/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
-              .then(v => {
-                if (cancelled) return
-                setSessionLatest(v.messages || [])
-                setSessionHasMore(!!v.hasMore)
-                setSessionRunning(v.running === true)
-              }).catch(() => {})
-          } else {
-            api('/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120')
-              .then(v => {
-                if (cancelled) return
-                setRoomLatest(v.messages || [])
-                setRoomHasMore(!!v.hasMore)
-              }).catch(() => {})
-          }
+          api('/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
+            .then(v => {
+              if (cancelled) return
+              setSessionLatest(v.messages || [])
+              setSessionHasMore(!!v.hasMore)
+              setSessionRunning(v.running === true)
+            }).catch(() => {})
         }
         fetchChat()
         const timer = setInterval(fetchChat, 2500)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [room && room.roomId, sessionId, mode])
-      const messages = mode === 'session' ? sessionOlder.concat(sessionLatest) : roomOlder.concat(roomLatest)
-      const hasMore = mode === 'session' ? sessionHasMore : roomHasMore
+      }, [room && room.roomId, sessionId])
+      const messages = sessionOlder.concat(sessionLatest)
+      const hasMore = sessionHasMore
       const loadOlder = () => {
         if (!room || loadingOlder) return
         const first = messages[0]
         const base = first && first.seq ? first.seq : 0
         if (!base) return
         setLoadingOlder(true)
-        const url = mode === 'session'
-          ? '/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120&beforeSeq=' + base
-          : '/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120&before=' + base
+        const url = '/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120&beforeSeq=' + base
         api(url)
           .then(v => {
-            if (mode === 'session') {
-              setSessionOlder(prev => (v.messages || []).concat(prev))
-              setSessionHasMore(!!v.hasMore)
-            } else {
-              setRoomOlder(prev => (v.messages || []).concat(prev))
-              setRoomHasMore(!!v.hasMore)
-            }
+            setSessionOlder(prev => (v.messages || []).concat(prev))
+            setSessionHasMore(!!v.hasMore)
           })
           .catch(() => {})
           .finally(() => setLoadingOlder(false))
@@ -327,7 +307,6 @@ window.__ModuleLoader__.load({
           .finally(() => setBusy(false))
       }
       if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
-      const tabStyle = active => ({ padding: '2px 10px', borderRadius: 8, fontSize: 12, cursor: 'pointer', border: '1px solid ' + (active ? ACCENT : BORDER), background: active ? 'rgba(91,124,250,.12)' : 'transparent', color: active ? ACCENT : 'inherit', fontWeight: active ? 700 : 400 })
       const handoverExists = !!(room.handover && room.handover.exists)
       const canGenerate = sessionOlder.length + sessionLatest.length > 0
       return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0', width: '100%', maxWidth: 'calc(var(--dsh-chat-content-width, 880px) + 32px)', margin: '0 auto' } },
@@ -340,21 +319,17 @@ window.__ModuleLoader__.load({
             sessionId === room.localSessionId ? h('span', { style: { ...chipAccentStyle, fontSize: 10, padding: '1px 6px' } }, '接收房间消息') : null,
             room.quotaOk === false ? h('span', { style: { ...chipStyle, fontSize: 10, padding: '1px 6px', color: '#b45309', borderColor: 'rgba(217,119,6,.4)' } }, '额度不足 · 已暂停注入') : null),
           h('span', { style: { flex: 1, minWidth: 4 } }),
-          h('button', { style: tabStyle(mode === 'session'), onClick: () => setMode('session') }, '本对话'),
-          h('button', { style: tabStyle(mode === 'room'), onClick: () => setMode('room') }, '房间记录'),
           h('button', { style: { ...smallButton, opacity: canGenerate ? 1 : 0.45 }, disabled: busy || !canGenerate, title: canGenerate ? '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md' : '当前对话还没有消息，无法生成交接单', onClick: () => runHandover('generate') }, '生成交接单'),
           h('button', { style: { ...smallButton, opacity: handoverExists ? 1 : 0.45 }, disabled: busy || !handoverExists, title: handoverExists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => runHandover('read') }, '读取交接单')),
-        (notice || (sessionRunning && mode === 'session'))
+        (notice || sessionRunning)
           ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } },
-              notice || '', sessionRunning && mode === 'session' ? (notice ? ' · ' : '') + 'AI 正在回复…' : '')
+              notice || '', sessionRunning ? (notice ? ' · ' : '') + 'AI 正在回复…' : '')
           : null,
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
           h(RoomChat, {
-            key: mode === 'session' ? 'session-' + sessionId : 'room-' + room.roomId,
+            key: 'session-' + sessionId,
             messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
-            emptyText: mode === 'session'
-              ? '这个对话还没有消息——在下方输入框说句话开始吧' + (handoverExists ? '；需要延续之前的进展，点上方「读取交接单」' : '；结束旧对话时可点「生成交接单」，到新对话再点「读取交接单」')
-              : '房间里还没有消息',
+            emptyText: '这个对话还没有消息——在下方输入框说句话开始吧' + (handoverExists ? '；需要延续之前的进展，点上方「读取交接单」' : '；结束旧对话时可点「生成交接单」，到新对话再点「读取交接单」'),
           })),
         h('div', { style: { flexShrink: 0 } }, children))
     }
@@ -694,7 +669,7 @@ window.__ModuleLoader__.load({
               return v
             }).catch(() => {}),
           }, '发送加入申请（需房主同意）'),
-        h('div', { style: { ...hintStyle, marginTop: 6 } }, '加入后房间的聊天记录会同步到本地「房间记录」；新对话不会自动载入旧记录，需要延续时在旧对话点「生成交接单」、新对话点「读取交接单」。')),
+        h('div', { style: { ...hintStyle, marginTop: 6 } }, '每个对话只显示自己的记录；新对话不会自动载入旧记录，需要延续时在旧对话点「生成交接单」、新对话点「读取交接单」。')),
 
         h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
           h(SparkIcon),

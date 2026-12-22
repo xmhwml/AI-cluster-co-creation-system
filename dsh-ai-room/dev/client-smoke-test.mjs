@@ -142,12 +142,12 @@ try {
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
   ]
-  beginHooks(['session-a', fakeRoom, 'm-me', 'session', fakeMessages, [], false, [], [], false, false, '', false, false])
+  beginHooks(['session-a', fakeRoom, 'm-me', fakeMessages, [], false, false, '', false, false])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
-  check('room frame replaces conversation with colored room chat + tabs/handover', frameText.includes('灵犀 KXANSWSAQ4') && frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('本对话') && frameText.includes('房间记录') && frameText.includes('生成交接单') && frameText.includes('读取交接单'), frameText.slice(0, 600))
-  beginHooks(['session-not-room', null, 'm-me', 'session', [], [], false, [], [], false, false, '', false, false])
+  check('room frame replaces conversation with colored room chat + handover (no room-record tab)', frameText.includes('灵犀 KXANSWSAQ4') && frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('生成交接单') && frameText.includes('读取交接单') && !frameText.includes('房间记录') && !frameText.includes('本对话'), frameText.slice(0, 600))
+  beginHooks(['session-not-room', null, 'm-me', [], [], false, false, '', false, false])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))

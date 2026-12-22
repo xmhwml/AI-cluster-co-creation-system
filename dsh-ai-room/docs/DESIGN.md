@@ -22,7 +22,7 @@
 | `file-sync.js` | 房间共享文件夹 `fs.watch` 同步（防抖、分块拉取、冲突留 `.conflict-<ts>`） |
 | `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/handover/read_handover）与 `room_peer_files` |
 | `peer-files.js` | 对等文件读取：仅限房间共享文件夹校验、结果落 `.from/`、审计消息 |
-| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）与 `conversation.hero.frame`（房间会话里用彩色聊天顶替默认消息流：本对话 / 房间记录、生成/读取交接单） |
+| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）与 `conversation.hero.frame`（房间会话里用彩色聊天顶替默认消息流：只显示本对话的记录、生成/读取交接单） |
 | `standalone/` | 零 DSH 依赖的运行时装机：`room-runtime.mjs`（复用 room-core/relay/file-sync）、`mcp-server.mjs`（15 个 MCP 工具，让其他 AI 软件也能当组员/房主）、`cli.mjs` |
 
 ## 数据与存储
@@ -40,7 +40,7 @@
 3. **本机 AI 回复**（主对话或其他房间对话的 assistant 消息）→ 广播，`from.kind='ai'`
 4. **对方 AI 输出** → 注入本地「仅供了解上下文」，并在该会话开 10 分钟静默窗（**本机 AI 的反应不上墙**）→ 杜绝双机 AI 无限接龙烧 token；对方用户请求 / 本机用户说话 → 恢复正常广播
 5. **审批/踢人/历史**：`join-request`（申请方每 5 秒重发直到被批准）→ 房主登记 pending → 界面/工具 `approve` / `reject` / `kick` → 控制消息广播（QoS1）→ 各方更新 `approved`/`kicked`/`members`
-6. **加入后的历史**：批准 → 成员发 `history-request`（最多重试 10 次）→ 房主回发最近 150 条 chat → 成员写入本地 room-log（仅用于「房间记录」查看，**不注入 AI 上下文**）
+6. **加入后的历史**：批准 → 成员发 `history-request`（最多重试 10 次）→ 房主回发最近 150 条 chat → 成员写入本地 room-log（仅作本地日志留存，**不在界面展示、不注入 AI 上下文**）
 7. **文件**：`fs.watch` → 广播 file 元数据 → 对端缺/旧则拉取分块（base64，≤512KB/块）
 8. **交接单**：旧对话里 `handover(generate)` → 提示当前会话 AI 把进展写成 `交接单.md`（提示带指纹不广播）；新对话里 `handover(read)` → 提示新对话 AI 读取 `交接单.md`；文件随共享文件夹同步
 

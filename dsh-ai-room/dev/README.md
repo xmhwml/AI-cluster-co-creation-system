@@ -12,7 +12,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | 脚本 | 覆盖 | 最近结果 |
 |---|---|---|
 | `bridge-multi-session-test.mjs` | 多对话广播 / 仅主对话注入 / 新对话自动发现 / 对方 AI 输出暂存合并 | 9/9 |
-| `history-test.mjs` | 房间记录不再自动注入 AI / 交接单生成与读取（指纹防回环）/ 当前对话记录读取（隐藏旧版历史注入）/ 房主回发历史 | 12/12 |
+| `history-test.mjs` | 房间历史同步不再自动注入 AI / 交接单生成与读取（指纹防回环）/ 当前对话记录读取（隐藏旧版历史注入）/ 房主回发历史 | 12/12 |
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→踢人 | 10/10 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 messages/session-chat/import-session/delete-session/handover）+ 400/404 | 26/26 |
 | `client-smoke-test.mjs` | client.js Panel/RoomCard + 房间会话用彩色聊天顶替（conversation.hero.frame）渲染（最小 React stub） | 13/13 |
