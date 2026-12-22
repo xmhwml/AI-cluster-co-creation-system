@@ -437,7 +437,12 @@ export class SessionBridge {
     }
     const hasMore = Boolean(page && page.hasMore) || messages.length > limit
     const out = messages.slice(-limit)
-    return { messages: out, hasMore, oldestSeq: out.length ? out[0].seq : 0 }
+    let running = false
+    try {
+      const state = await this.ctx.sessionController.state({ sessionId: target }, AbortSignal.timeout(5000))
+      running = state?.running === true
+    } catch { /* status is best-effort */ }
+    return { messages: out, hasMore, oldestSeq: out.length ? out[0].seq : 0, running }
   }
 
   /** Inbound message from the link: dedupe, gate by approval, log, act. */

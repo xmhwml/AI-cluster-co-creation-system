@@ -13,15 +13,16 @@
 要求：词元工坊（DSH）版本 **0.3.0-rc.3 及以上**（0.3.x 均可）。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.2.6.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+从 GitHub Releases 下载附件 `dsh-ai-room-1.2.7.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.2.7.tgz`）
 
-拿到 `灵犀插件-v1.2.6.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.2.6.tgz`
+拿到 `灵犀插件-v1.2.7.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.2.7.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.2.6.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.2.7.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）

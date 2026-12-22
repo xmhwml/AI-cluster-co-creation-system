@@ -207,6 +207,7 @@ window.__ModuleLoader__.load({
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState(false)
+      const [sessionRunning, setSessionRunning] = React.useState(false)
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -224,6 +225,7 @@ window.__ModuleLoader__.load({
         setSessionOlder([])
         setSessionHasMore(false)
         setNotice('')
+        setSessionRunning(false)
         if (!sessionId) { setRoom(null); return undefined }
         let cancelled = false
         const loadState = () => {
@@ -250,6 +252,7 @@ window.__ModuleLoader__.load({
                 if (cancelled) return
                 setSessionLatest(v.messages || [])
                 setSessionHasMore(!!v.hasMore)
+                setSessionRunning(v.running === true)
               }).catch(() => {})
           } else {
             api('/messages?roomId=' + encodeURIComponent(room.roomId) + '&max=120')
@@ -299,10 +302,11 @@ window.__ModuleLoader__.load({
       if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
       const tabStyle = active => ({ padding: '2px 10px', borderRadius: 8, fontSize: 12, cursor: 'pointer', border: '1px solid ' + (active ? ACCENT : BORDER), background: active ? 'rgba(91,124,250,.12)' : 'transparent', color: active ? ACCENT : 'inherit', fontWeight: active ? 700 : 400 })
       const handoverExists = !!(room.handover && room.handover.exists)
-      return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0' } },
+      return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0', width: '100%', maxWidth: 'calc(var(--dsh-chat-content-width, 880px) + 32px)', margin: '0 auto' } },
         h('style', null, ROOM_FRAME_CSS),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 2px 8px', flexShrink: 0, flexWrap: 'wrap' } },
           h('span', { style: { fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 } },
+            h('span', { title: room.relay ? '公网中继已连接' : '中继连接中…', style: { width: 7, height: 7, borderRadius: '50%', background: room.relay ? '#34c77b' : '#d97706', flexShrink: 0 } }),
             '灵犀 ' + room.roomId,
             h('span', { style: hintStyle }, (room.members ? room.members.length : 0) + ' 人'),
             sessionId === room.localSessionId ? h('span', { style: { ...chipAccentStyle, fontSize: 10, padding: '1px 6px' } }, '接收房间消息') : null,
@@ -312,12 +316,17 @@ window.__ModuleLoader__.load({
           h('button', { style: tabStyle(mode === 'room'), onClick: () => setMode('room') }, '房间记录'),
           h('button', { style: smallButton, disabled: busy, title: '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md', onClick: () => runHandover('generate') }, '生成交接单'),
           h('button', { style: { ...smallButton, opacity: handoverExists ? 1 : 0.45 }, disabled: busy || !handoverExists, title: handoverExists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => runHandover('read') }, '读取交接单')),
-        notice ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } }, notice) : null,
+        (notice || (sessionRunning && mode === 'session'))
+          ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } },
+              notice || '', sessionRunning && mode === 'session' ? (notice ? ' · ' : '') + 'AI 正在回复…' : '')
+          : null,
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
           h(RoomChat, {
             key: mode === 'session' ? 'session-' + sessionId : 'room-' + room.roomId,
             messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
-            emptyText: mode === 'session' ? '这个对话还没有消息——在下方输入框说句话开始吧' : '房间里还没有消息',
+            emptyText: mode === 'session'
+              ? '这个对话还没有消息——在下方输入框说句话开始吧' + (handoverExists ? '；需要延续之前的进展，点上方「读取交接单」' : '；结束旧对话时可点「生成交接单」，到新对话再点「读取交接单」')
+              : '房间里还没有消息',
           })),
         h('div', { style: { flexShrink: 0 } }, children))
     }
@@ -577,6 +586,26 @@ window.__ModuleLoader__.load({
           h('div', { style: hintStyle }, '③ 对方在「加入房间」发送申请，你在这里点「同意」即可开始'),
           h('div', { style: hintStyle }, '已有房间？直接用下方「加入房间」填房号申请加入。')) : null,
 
+        rooms.length
+          ? rooms.map(room => h(RoomCard, {
+              key: room.roomId, room, memberId: state.memberId, busy, titles,
+              onImport: (roomId, sourceSessionId, targetSessionId) => runQuiet(() => api('/import-session', { roomId, sourceSessionId, targetSessionId })),
+              onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
+              onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
+              onOpen: openSession,
+              onNewSession: roomId => runQuiet(async () => {
+                const v = await api('/new-session', { roomId })
+                if (v.sessionId) openSession(v.sessionId)
+                return v
+              }),
+              onSetPrimary: (roomId, sessionId) => runQuiet(() => api('/set-primary', { roomId, sessionId })),
+              onDelete: (roomId, sessionId) => runQuiet(() => api('/delete-session', { roomId, sessionId })),
+              onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
+              onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
+              onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
+            }))
+          : h('div', { style: { ...hintStyle, marginTop: 16, textAlign: 'center', padding: '18px 0' } }, '还没有房间：创建一个，或输入对方给的房间号加入。'),
+
         h('div', { style: sectionStyle },
           h('div', { style: sectionTitleStyle }, '我的昵称'),
           h('div', { style: rowStyle },
@@ -639,25 +668,6 @@ window.__ModuleLoader__.load({
           }, '发送加入申请（需房主同意）'),
         h('div', { style: { ...hintStyle, marginTop: 6 } }, '加入后房间的聊天记录会同步到本地「房间记录」；新对话不会自动载入旧记录，需要延续时在旧对话点「生成交接单」、新对话点「读取交接单」。')),
 
-        rooms.length
-          ? rooms.map(room => h(RoomCard, {
-              key: room.roomId, room, memberId: state.memberId, busy, titles,
-              onImport: (roomId, sourceSessionId, targetSessionId) => runQuiet(() => api('/import-session', { roomId, sourceSessionId, targetSessionId })),
-              onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
-              onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
-              onOpen: openSession,
-              onNewSession: roomId => runQuiet(async () => {
-                const v = await api('/new-session', { roomId })
-                if (v.sessionId) openSession(v.sessionId)
-                return v
-              }),
-              onSetPrimary: (roomId, sessionId) => runQuiet(() => api('/set-primary', { roomId, sessionId })),
-              onDelete: (roomId, sessionId) => runQuiet(() => api('/delete-session', { roomId, sessionId })),
-              onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
-              onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
-              onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
-            }))
-          : h('div', { style: { ...hintStyle, marginTop: 16, textAlign: 'center', padding: '18px 0' } }, '还没有房间：创建一个，或输入对方给的房间号加入。'),
         h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
           h(SparkIcon),
           '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。',

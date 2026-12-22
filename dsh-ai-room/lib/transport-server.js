@@ -100,7 +100,7 @@ export class RouteServer {
       const max = Math.min(200, Math.max(1, Number(url.searchParams.get('max') || 120) || 120))
       const beforeSeq = Math.max(0, Number(url.searchParams.get('beforeSeq') || 0) || 0)
       const result = await this.actions.readSessionChat(room, sessionId, { max, beforeSeq })
-      return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq })
+      return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq, running: result.running === true })
     }
     const body = await this.json(req, res); if (!body) return
     try {
