@@ -495,6 +495,11 @@ export class SessionBridge {
 
   /** Inject one inbound chat message into the room's primary Session as a prompt. */
   async promptRoom(room, stored) {
+    // 省 token：关闭自动回复时，连额度恢复后的补注入也不做（消息仍在房间聊天里）。
+    if (room.toggles?.(this.config)?.autoReplyPeer === false) {
+      this.noteDelivered(room, room.sessionId, stored.seq)
+      return
+    }
     // 本机额度已用尽：不再向本机会话注入（避免每来一条房间消息就触发一次红色额度报错）。
     // 消息已进房间日志，额度恢复后统一补注入。
     if (room.localQuotaOk === false) {
