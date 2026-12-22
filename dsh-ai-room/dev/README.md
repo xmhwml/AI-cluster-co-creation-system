@@ -15,7 +15,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `history-test.mjs` | 房间历史同步不再自动注入 AI / 交接单专用动作已移除 / 当前对话记录读取（隐藏旧版历史注入）/ 房主回发历史 | 9/9 |
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→踢人 | 10/10 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 messages/session-chat/import-session/delete-session，handover 已移除返回 404）+ 400/404 | 24/24 |
-| `client-smoke-test.mjs` | client.js Panel/RoomCard（复制按钮在房间号行、无对话列表、主题 token 样式）+ 房间会话的原生风格聊天、空状态、作者小字（最小 React stub） | 16/16 |
+| `client-smoke-test.mjs` | client.js Panel/RoomCard（折叠表单与房间列表、房间列表只显示名字、复制按钮在房间详情房号行、主题 token 样式）+ 房间会话的原生风格聊天、空状态、作者小字（最小 React stub） | 18/18 |
 | `behavior-fixes-test.mjs` | 回复不重复 / 对等读取仅限共享工作区 / 额度用尽暂停注入与恢复 / 导入对话 / 对话列表同步 / 不自动新建对话 | 15/15 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
 

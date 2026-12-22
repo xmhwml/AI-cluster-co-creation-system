@@ -72,6 +72,25 @@ function renderPanel(overrides) {
   walk(out)
   return texts.join(' ')
 }
+function renderPanelTree(overrides) {
+  panelOverrides = overrides || []
+  beginHooks(panelOverrides)
+  return registered.main()
+}
+function collectDetails(node, out = []) {
+  if (Array.isArray(node)) { for (const child of node) collectDetails(child, out); return out }
+  if (!node || typeof node !== 'object') return out
+  if (node.type === 'details') out.push(node)
+  if (node.children) collectDetails(node.children, out)
+  return out
+}
+function nodeText(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(nodeText).join(' ')
+  if (typeof node === 'object' && node.children) return nodeText(node.children)
+  return ''
+}
 
 let ok = 0
 let total = 0
@@ -132,6 +151,12 @@ try {
   check('RoomCard renders 复制房间信息 + 复制邀请串 in the header row', text.includes('复制房间信息') && text.includes('复制邀请串') && text.indexOf('复制房间信息') < text.indexOf('共享文件夹：'), text.slice(0, 500))
   check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
+  const tree = renderPanelTree([fakeState])
+  const folds = collectDetails(tree)
+  const summaryTexts = folds.map(d => nodeText(d.children && d.children[0]))
+  const roomFolds = folds.filter(d => /房间\s+[A-Z0-9]{10}/.test(nodeText(d.children && d.children[0])))
+  check('setup sections and rooms are collapsed by default', folds.length === 6 && folds.every(d => d.props.open === undefined) && summaryTexts.some(t => t.includes('加入房间')) && summaryTexts.some(t => t.includes('创建房间')) && summaryTexts.some(t => t.includes('我的昵称')), JSON.stringify({ count: folds.length, summaryTexts }))
+  check('room list summary shows only the room name', roomFolds.length === 3 && roomFolds.every(d => { const t = nodeText(d.children && d.children[0]); return /房间\s+[A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify(roomFolds.map(d => nodeText(d.children && d.children[0]))))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
 // 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
