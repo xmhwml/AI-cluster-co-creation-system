@@ -22,11 +22,8 @@ window.__ModuleLoader__.load({
     const API = '/ai-room-ui'
     const BRAND = '灵犀'
     const SUBTITLE = '多机 AI 协作 · 心有灵犀 · 共用对话与文件'
-    const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
-const BORDER = 'var(--dsw-alias-color-border-secondary, #e3e3ea)'
 const LATEST_TGZ_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz'
 const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json'
-    const TEXT = 'var(--dsw-alias-color-text-primary, inherit)'
 
     async function api(pathname, body) {
       const response = await fetch(API + pathname, body === undefined
@@ -70,6 +67,26 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, [
         h('path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }),
         h('path', { d: 'M19 15l.9 2.6L22.5 18.5l-2.6.9L19 22l-.9-2.6L15.5 18.5l2.6-.9z' }),
+      ])
+    }
+
+    function PersonIcon() {
+      return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, [
+        h('circle', { cx: 12, cy: 8, r: 3.6 }),
+        h('path', { d: 'M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5' }),
+      ])
+    }
+
+    function PlusIcon() {
+      return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, [
+        h('path', { d: 'M12 5v14M5 12h14' }),
+      ])
+    }
+
+    function EnterIcon() {
+      return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, [
+        h('path', { d: 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4' }),
+        h('path', { d: 'M10 8l4 4-4 4M14 12H3' }),
       ])
     }
 
@@ -249,32 +266,113 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return h('div', { style: { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } }, listNode, jump)
     }
 
-    const pageStyle = { padding: '20px 22px 36px', width: '100%', fontFamily: 'inherit', color: TEXT, height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', minHeight: 0 }
-    const heroStyle = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', borderRadius: 16, background: 'linear-gradient(135deg, rgba(91,124,250,.16), rgba(139,92,246,.10) 55%, rgba(56,189,248,.10))', border: '1px solid ' + BORDER }
-    const heroIconStyle = { width: 42, height: 42, borderRadius: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #6b8afd, #8b5cf6)', color: '#fff', boxShadow: '0 4px 12px rgba(91,124,250,.35)', flexShrink: 0 }
-    const titleStyle = { fontSize: 19, fontWeight: 700, letterSpacing: 2 }
-    const subtitleStyle = { fontSize: 12, opacity: 0.65, marginTop: 3 }
-    const sectionStyle = { border: '1px solid ' + BORDER, borderRadius: 14, padding: '14px 16px', marginTop: 14, background: 'var(--dsw-alias-color-bg-secondary, transparent)' }
-    const roomSectionStyle = { ...sectionStyle, marginTop: 16 }
-    const sectionTitleStyle = { fontWeight: 700, fontSize: 13, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }
-    const rowStyle = { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }
-    const labelStyle = { fontSize: 13 }
-    const hintStyle = { fontSize: 12, opacity: 0.62 }
-    const errorStyle = { background: 'rgba(211,47,47,.10)', color: '#d33', borderRadius: 10, padding: '8px 12px', fontSize: 12, marginTop: 10, border: '1px solid rgba(211,47,47,.25)' }
-    const cardStyle = { border: '1px solid ' + BORDER, borderRadius: 16, padding: '14px 16px', marginTop: 16, background: 'var(--dsw-alias-color-bg-secondary, transparent)', boxShadow: '0 1px 2px rgba(0,0,0,.04)' }
-    const memberStyle = { display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }
-    const dotStyle = { width: 8, height: 8, borderRadius: '50%', flexShrink: 0 }
-    const chipStyle = { fontSize: 11, borderRadius: 7, padding: '2px 8px', whiteSpace: 'nowrap', border: '1px solid ' + BORDER, opacity: 0.9 }
-    const chipAccentStyle = { ...chipStyle, borderColor: ACCENT, color: ACCENT, opacity: 1 }
-    const chipWarnStyle = { ...chipStyle, borderColor: '#d97706', color: '#b45309', opacity: 1 }
-    const inputBase = { flex: 1, minWidth: 0, padding: '8px 11px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', fontSize: 13, outline: 'none' }
-    const ghostButton = { padding: '6px 12px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }
-    const smallButton = { ...ghostButton, padding: '3px 9px', fontSize: 12, borderRadius: 7 }
-    const primaryButton = { padding: '9px 0', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #5b7cfa, #8b5cf6)', color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, width: '100%', marginTop: 4, letterSpacing: 0.5, boxShadow: '0 2px 8px rgba(91,124,250,.30)' }
-    const bannerWarnStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(245,158,11,.12)', color: '#b45309', border: '1px solid rgba(245,158,11,.30)' }
-    const bannerDangerStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(211,47,47,.10)', color: '#d33', border: '1px solid rgba(211,47,47,.25)' }
-    const pendingBoxStyle = { marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.30)' }
-    const linkPathStyle = { fontSize: 12, opacity: 0.6, wordBreak: 'break-all', lineHeight: 1.5 }
+    /** 灵犀面板样式：全部走 DSH 主题 token，浅色/深色自动适配。 */
+    const PANEL_CSS = `
+      .lx-page {
+        box-sizing: border-box; height: 100%; min-height: 0; width: 100%;
+        overflow-y: auto; overflow-x: hidden; padding: 24px 26px 44px;
+        color: var(--dsw-alias-label-primary, inherit); font-family: inherit;
+        background: radial-gradient(900px 320px at 50% -140px, color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 9%, transparent), transparent 70%);
+      }
+      .lx-container { width: 100%; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+      .lx-hero {
+        display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 18px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1));
+        background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 13%, var(--dsw-alias-card-fill, #fafafa)), var(--dsw-alias-card-fill, #fafafa) 58%);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .03); overflow: hidden;
+      }
+      .lx-hero-icon {
+        width: 46px; height: 46px; border-radius: 14px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #fff;
+        background: linear-gradient(135deg, var(--dsw-alias-state-business-primary, #4d6bfe), color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 52%, #8b5cf6));
+        box-shadow: 0 6px 16px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 32%, transparent);
+      }
+      .lx-hero-text { flex: 1; min-width: 0; }
+      .lx-hero-title { font-size: 20px; font-weight: 700; letter-spacing: 2px; line-height: 1.25; }
+      .lx-hero-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-hero-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+      .lx-hero-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; white-space: nowrap; color: var(--dsw-alias-label-secondary, #555); background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); }
+      .lx-hero-chip-accent { color: var(--dsw-alias-state-business-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 13%, transparent); }
+      .lx-alert { padding: 10px 13px; border-radius: 11px; font-size: 12.5px; line-height: 1.55; word-break: break-word; }
+      .lx-alert-error { color: var(--dsw-alias-state-error-primary, #d33); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d33) 9%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #d33) 24%, transparent); }
+      .lx-alert-ok { color: var(--dsw-alias-state-success-primary, #16a34a); background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 10%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-success-primary, #16a34a) 26%, transparent); }
+      .lx-card { border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); border-radius: 16px; padding: 16px 18px; background: var(--dsw-alias-card-fill, #fafafa); box-shadow: 0 1px 2px rgba(0, 0, 0, .02); }
+      .lx-sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+      .lx-sec-icon { width: 24px; height: 24px; border-radius: 8px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--dsw-alias-state-business-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent); }
+      .lx-sec-title { font-size: 14px; font-weight: 600; letter-spacing: .2px; color: var(--dsw-alias-label-primary, inherit); }
+      .lx-sec-hint { margin: 10px 0 0; font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-steps { display: flex; flex-direction: column; gap: 8px; }
+      .lx-step { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 11px; background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .05)); font-size: 12.5px; line-height: 1.6; color: var(--dsw-alias-label-secondary, #555); }
+      .lx-step-num { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--dsw-alias-state-business-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent); }
+      .lx-field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+      .lx-field-row > .lx-input { flex: 1 1 180px; }
+      .lx-join-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+      .lx-input { box-sizing: border-box; flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); background: var(--dsw-alias-bg-base, #fff); color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 13px; outline: none; transition: border-color .15s, box-shadow .15s; }
+      .lx-input::placeholder { color: var(--dsw-alias-label-caption, #999); }
+      .lx-input:hover { border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, .16)); }
+      .lx-input:focus { border-color: var(--dsw-alias-state-business-primary, #4d6bfe); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 16%, transparent); }
+      .lx-input-roomid { letter-spacing: 2.5px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .lx-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); background: transparent; color: var(--dsw-alias-label-secondary, inherit); font: inherit; font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s, border-color .15s, opacity .15s; }
+      .lx-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); color: var(--dsw-alias-label-primary, inherit); border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, .16)); }
+      .lx-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active, rgba(127, 127, 127, .12)); }
+      .lx-btn:disabled { opacity: .45; cursor: default; }
+      .lx-btn:focus-visible, .lx-switch:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
+      .lx-btn-sm { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+      .lx-btn-primary { border-color: transparent; background: var(--dsw-alias-button-info-fill, #4d6bfe); color: var(--dsw-alias-label-on-color, #fff); font-weight: 600; box-shadow: 0 4px 12px color-mix(in srgb, var(--dsw-alias-button-info-fill, #4d6bfe) 26%, transparent); }
+      .lx-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-button-info-hover, #6b85ff); color: var(--dsw-alias-label-on-color, #fff); border-color: transparent; }
+      .lx-btn-primary:active:not(:disabled) { background: var(--dsw-alias-button-info-hover, #6b85ff); }
+      .lx-btn-danger { border-color: transparent; background: transparent; color: var(--dsw-alias-state-error-primary, #d33); }
+      .lx-btn-danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, rgba(211, 47, 47, .08)); color: var(--dsw-alias-state-error-primary, #d33); border-color: transparent; }
+      .lx-btn-block { width: 100%; height: 40px; margin-top: 2px; border-radius: 11px; font-size: 13.5px; }
+      .lx-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; line-height: 1; white-space: nowrap; color: var(--dsw-alias-label-secondary, #555); background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); }
+      .lx-chip-accent { color: var(--dsw-alias-state-business-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent); }
+      .lx-chip-warn { color: var(--dsw-alias-state-warn-label, #b45309); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 13%, transparent); }
+      .lx-room-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .lx-room-badge { width: 34px; height: 34px; border-radius: 11px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, var(--dsw-alias-state-business-primary, #4d6bfe), color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 48%, #8b5cf6)); box-shadow: 0 4px 10px color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 26%, transparent); }
+      .lx-room-id { font-size: 15.5px; font-weight: 700; letter-spacing: .3px; color: var(--dsw-alias-label-primary, inherit); }
+      .lx-room-spacer { flex: 1; min-width: 4px; }
+      .lx-copied { font-size: 11.5px; color: var(--dsw-alias-state-success-primary, #16a34a); white-space: nowrap; }
+      .lx-room-meta { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+      .lx-room-meta-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-path { font-size: 11.5px; padding: 1px 6px; border-radius: 5px; color: var(--dsw-alias-label-secondary, #555); background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .06)); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .lx-banner { margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 12px; line-height: 1.55; }
+      .lx-banner-warn { color: var(--dsw-alias-state-warn-label, #b45309); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 9%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 26%, transparent); }
+      .lx-banner-danger { color: var(--dsw-alias-state-error-primary, #d33); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d33) 8%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary, #d33) 24%, transparent); }
+      .lx-pending { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 30%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 7%, transparent); }
+      .lx-pending-title { margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-state-warn-label, #b45309); }
+      .lx-pending-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+      .lx-pending-name { flex: 1; min-width: 100px; font-size: 12.5px; color: var(--dsw-alias-label-secondary, #555); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lx-divider { height: 1px; margin: 14px 0 10px; background: var(--dsw-alias-border-l1, rgba(0, 0, 0, .05)); }
+      .lx-subhead { display: flex; align-items: center; gap: 6px; margin: 12px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .3px; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-members { display: flex; flex-direction: column; gap: 1px; }
+      .lx-member { display: flex; align-items: center; gap: 10px; padding: 7px 8px; margin: 0 -8px; border-radius: 10px; transition: background .15s; }
+      .lx-member:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .05)); }
+      .lx-avatar { position: relative; width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #fff; }
+      .lx-avatar-local { background: linear-gradient(135deg, var(--dsw-alias-state-business-primary, #4d6bfe), color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, #22c55e)); }
+      .lx-avatar-remote { background: linear-gradient(135deg, #8b5cf6, #ec4899); }
+      .lx-avatar-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #16a34a); border: 1.5px solid var(--dsw-alias-card-fill, #fafafa); box-sizing: border-box; }
+      .lx-member-main { flex: 1; min-width: 0; }
+      .lx-member-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .lx-member-name { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+      .lx-member-sub { margin-top: 1px; font-size: 11.5px; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-toggle-row { display: flex; align-items: flex-start; gap: 14px; padding: 10px 0; cursor: pointer; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .05)); }
+      .lx-toggle-row:first-child { border-top: none; padding-top: 2px; }
+      .lx-toggle-row:last-child { padding-bottom: 0; }
+      .lx-toggle-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+      .lx-toggle-label { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary, inherit); }
+      .lx-toggle-hint { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-switch { position: relative; flex-shrink: 0; width: 38px; height: 22px; margin-top: 1px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-active, rgba(127, 127, 127, .24)); cursor: pointer; transition: background .18s; }
+      .lx-switch[aria-checked="true"] { background: var(--dsw-alias-button-info-fill, #4d6bfe); }
+      .lx-switch-thumb { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--dsw-alias-switch-thumb, #fff); box-shadow: 0 1px 2px rgba(0, 0, 0, .28); transition: transform .18s; }
+      .lx-switch[aria-checked="true"] .lx-switch-thumb { transform: translateX(16px); }
+      .lx-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 2px 0; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-footer-text { flex: 1; min-width: 200px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      @media (max-width: 640px) {
+        .lx-page { padding: 16px 14px 32px; }
+        .lx-hero { padding: 14px 16px; }
+        .lx-join-grid { grid-template-columns: 1fr; }
+        .lx-hero-badges { width: 100%; justify-content: flex-start; }
+      }
+    `
 
     /** 房间会话里用我们自己的彩色聊天完全顶替 DSH 默认消息流；非房间会话原样放行。 */
     const ROOM_FRAME_CSS = [
@@ -394,38 +492,34 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     }
 
     function Toggle({ label, checked, onChange, hint }) {
-      return h('label', { style: { ...rowStyle, marginBottom: 8, cursor: 'pointer' }, title: hint || '' },
-        h('span', { style: { flex: 1 } },
-          h('div', { style: labelStyle }, label),
-          hint ? h('div', { style: hintStyle }, hint) : null),
+      return h('label', { className: 'lx-toggle-row', title: hint || '' },
+        h('span', { className: 'lx-toggle-text' },
+          h('span', { className: 'lx-toggle-label' }, label),
+          hint ? h('span', { className: 'lx-toggle-hint' }, hint) : null),
         h('span', {
           role: 'switch', 'aria-checked': checked, tabIndex: 0,
+          className: 'lx-switch',
           onClick: () => onChange(!checked),
           onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChange(!checked) } },
-          style: {
-            width: 36, height: 20, borderRadius: 10, cursor: 'pointer', flexShrink: 0,
-            background: checked ? 'linear-gradient(135deg, #5b7cfa, #8b5cf6)' : 'var(--dsw-alias-color-fill-tertiary, #c9c9d1)',
-            position: 'relative', transition: 'background .15s',
-          },
-        }, h('span', {
-          style: {
-            position: 'absolute', top: 2, left: checked ? 18 : 2, width: 16, height: 16,
-            borderRadius: '50%', background: '#fff', transition: 'left .15s', boxShadow: '0 1px 2px rgba(0,0,0,.25)',
-          },
-        })))
+        }, h('span', { className: 'lx-switch-thumb' })))
     }
 
     function MemberRow({ member, isOwner, busy, onKick, isSelf }) {
-      return h('div', { style: memberStyle },
-        h('span', { style: { ...dotStyle, background: member.side === 'local' ? '#34c77b' : '#5b7cfa' } }),
-        h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-          member.name + (member.side === 'local' ? '（本机）' : ''),
-          isSelf ? h('span', { style: chipAccentStyle }, '我') : null),
-        h('span', { style: hintStyle }, 'token ' + (member.quota || '未知')),
-        member.fallback ? h('span', { style: chipStyle }, '代答') : null,
-        member.allowPeerRead ? h('span', { style: chipWarnStyle }, '可读文件') : null,
+      const displayName = String(member.name || '成员')
+      const initial = displayName.trim().slice(0, 1).toUpperCase() || '?'
+      return h('div', { className: 'lx-member' },
+        h('span', { className: 'lx-avatar ' + (member.side === 'local' ? 'lx-avatar-local' : 'lx-avatar-remote'), 'aria-hidden': true },
+          initial,
+          h('span', { className: 'lx-avatar-dot' })),
+        h('div', { className: 'lx-member-main' },
+          h('div', { className: 'lx-member-line' },
+            h('span', { className: 'lx-member-name' }, displayName + (member.side === 'local' ? '（本机）' : '')),
+            isSelf ? h('span', { className: 'lx-chip lx-chip-accent' }, '我') : null,
+            member.fallback ? h('span', { className: 'lx-chip' }, '代答') : null,
+            member.allowPeerRead ? h('span', { className: 'lx-chip lx-chip-warn' }, '可读文件') : null),
+          h('div', { className: 'lx-member-sub' }, 'token ' + (member.quota || '未知'))),
         isOwner && !isSelf
-          ? h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onKick(member.id) }, '移除')
+          ? h('button', { className: 'lx-btn lx-btn-sm lx-btn-danger', disabled: busy, onClick: () => onKick(member.id) }, '移除')
           : null)
     }
 
@@ -451,47 +545,54 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           .then(() => { setCopied('已复制房间信息'); setTimeout(() => setCopied(''), 2000) })
           .catch(() => setCopied('复制失败'))
       }
-      return h('div', { style: cardStyle },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: 0.5, marginRight: 2 } }, '房间 ' + room.roomId),
-          h('button', { style: smallButton, onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
-          h('button', { style: smallButton, onClick: copyInvite }, '复制邀请串'),
-          room.hasPassword ? h('span', { style: chipStyle, title: '设置了密码' }, '🔒 加密') : null,
-          isOwner ? h('span', { style: chipAccentStyle }, '房主') : null,
-          h('span', { style: chipStyle }, room.relay ? '公网中继' : '直连'),
-          h('span', { style: { flex: 1 } }),
-          copied ? h('span', { style: { ...hintStyle, color: '#2f7d4f' } }, copied) : null,
-          h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
-        h('div', { style: { ...linkPathStyle, marginTop: 6 } }, '共享文件夹：' + room.sharedFolder),
-        h('div', { style: { ...linkPathStyle, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-          h('span', null, '房号：' + room.roomId + (room.password ? ' · 密码：' + (showPw ? room.password : '••••••••') : ' · 无密码')),
-          room.password ? h('button', { style: smallButton, onClick: () => setShowPw(v => !v) }, showPw ? '隐藏密码' : '显示密码') : null),
-        awaiting ? h('div', { style: bannerWarnStyle }, '⏳ 已发送加入申请，等待房主同意…（房主在面板里点「同意」后即可参与）') : null,
-        room.kicked ? h('div', { style: bannerDangerStyle }, '⛔ 已被房主移出/拒绝加入，无法参与此房间。') : null,
-        room.quotaOk === false ? h('div', { style: { ...hintStyle, marginTop: 6 } }, '本机额度暂时用尽：房间消息已暂停注入 AI（仍会显示在聊天里），恢复额度后在本对话发一条消息即可自动补上。') : null,
+      return h('div', { className: 'lx-card lx-room-card' },
+        h('div', { className: 'lx-room-head' },
+          h('span', { className: 'lx-room-badge', 'aria-hidden': true }, h(RoomIcon, { size: 18 })),
+          h('span', { className: 'lx-room-id' }, '房间 ' + room.roomId),
+          h('button', { className: 'lx-btn lx-btn-sm', onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
+          h('button', { className: 'lx-btn lx-btn-sm', onClick: copyInvite }, '复制邀请串'),
+          room.hasPassword ? h('span', { className: 'lx-chip', title: '设置了密码' }, '🔒 加密') : null,
+          isOwner ? h('span', { className: 'lx-chip lx-chip-accent' }, '房主') : null,
+          h('span', { className: 'lx-chip' }, room.relay ? '公网中继' : '直连'),
+          h('span', { className: 'lx-room-spacer' }),
+          copied ? h('span', { className: 'lx-copied' }, copied) : null,
+          h('button', { className: 'lx-btn lx-btn-sm lx-btn-danger', disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
+        h('div', { className: 'lx-room-meta' },
+          h('div', { className: 'lx-room-meta-line' },
+            h('span', null, '共享文件夹：'),
+            h('span', { className: 'lx-path' }, room.sharedFolder)),
+          h('div', { className: 'lx-room-meta-line' },
+            h('span', null, '房号：' + room.roomId + (room.password ? ' · 密码：' + (showPw ? room.password : '••••••••') : ' · 无密码')),
+            room.password ? h('button', { className: 'lx-btn lx-btn-sm', onClick: () => setShowPw(v => !v) }, showPw ? '隐藏密码' : '显示密码') : null)),
+        awaiting ? h('div', { className: 'lx-banner lx-banner-warn' }, '⏳ 已发送加入申请，等待房主同意…（房主在面板里点「同意」后即可参与）') : null,
+        room.kicked ? h('div', { className: 'lx-banner lx-banner-danger' }, '⛔ 已被房主移出/拒绝加入，无法参与此房间。') : null,
+        room.quotaOk === false ? h('div', { className: 'lx-banner lx-banner-warn' }, '本机额度暂时用尽：房间消息已暂停注入 AI（仍会显示在聊天里），恢复额度后在本对话发一条消息即可自动补上。') : null,
 
         isOwner && pending.length
-          ? h('div', { style: pendingBoxStyle },
-              h('div', { style: { fontWeight: 700, fontSize: 13, marginBottom: 6, color: '#b45309' } }, '加入申请（待审批）· ' + pending.length),
-              ...pending.map(p => h('div', { key: p.id, style: { ...rowStyle, marginBottom: 6 } },
-                h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (p.name || p.id) + (p.machine ? ' · ' + p.machine : '')),
-                h('button', { style: { ...smallButton, background: 'linear-gradient(135deg, #5b7cfa, #8b5cf6)', color: '#fff', border: 'none' }, disabled: busy, onClick: () => onApprove(room.roomId, p.id) }, '同意'),
-                h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onReject(room.roomId, p.id) }, '拒绝'))))
+          ? h('div', { className: 'lx-pending' },
+              h('div', { className: 'lx-pending-title' }, '加入申请（待审批）· ' + pending.length),
+              ...pending.map(p => h('div', { key: p.id, className: 'lx-pending-row' },
+                h('span', { className: 'lx-pending-name' }, (p.name || p.id) + (p.machine ? ' · ' + p.machine : '')),
+                h('button', { className: 'lx-btn lx-btn-sm lx-btn-primary', disabled: busy, onClick: () => onApprove(room.roomId, p.id) }, '同意'),
+                h('button', { className: 'lx-btn lx-btn-sm lx-btn-danger', disabled: busy, onClick: () => onReject(room.roomId, p.id) }, '拒绝'))))
           : null,
 
-        h('div', { style: { ...sectionTitleStyle, marginTop: 14 } }, '成员 · ' + room.members.length),
-        ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) })),
-        h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '本机开关'),
-        h(Toggle, {
-          label: '承担对方 token', checked: self?.fallback === true,
-          hint: '对方 token 不足时，由本机 AI 代答（消耗本机额度，回复标注【代答】）',
-          onChange: v => onToggle(room.roomId, 'fallback', v),
-        }),
-        h(Toggle, {
-          label: '允许对方 AI 读取电脑文件', checked: self?.allowPeerRead === true,
-          hint: '开启后对方 AI 只能列出/读取房间共享文件夹（共享工作区）里的文件；本机其他目录永远不可读',
-          onChange: v => onToggle(room.roomId, 'allowPeerRead', v),
-        }))
+        h('div', { className: 'lx-divider' }),
+        h('div', { className: 'lx-subhead' }, '成员 · ' + room.members.length),
+        h('div', { className: 'lx-members' },
+          ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) }))),
+        h('div', { className: 'lx-subhead' }, '本机开关'),
+        h('div', { className: 'lx-toggles' },
+          h(Toggle, {
+            label: '承担对方 token', checked: self?.fallback === true,
+            hint: '对方 token 不足时，由本机 AI 代答（消耗本机额度，回复标注【代答】）',
+            onChange: v => onToggle(room.roomId, 'fallback', v),
+          }),
+          h(Toggle, {
+            label: '允许对方 AI 读取电脑文件', checked: self?.allowPeerRead === true,
+            hint: '开启后对方 AI 只能列出/读取房间共享文件夹（共享工作区）里的文件；本机其他目录永远不可读',
+            onChange: v => onToggle(room.roomId, 'allowPeerRead', v),
+          })))
     }
 
     function Panel() {
@@ -569,104 +670,116 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const savedName = state?.myName || state?.machine || ''
       const nickValue = nickDirty ? nick : savedName
 
-      return h('div', { style: pageStyle },
-        h('div', { style: heroStyle },
-          h('div', { style: heroIconStyle }, h(RoomIcon, { size: 22 })),
-          h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: titleStyle }, BRAND),
-            h('div', { style: subtitleStyle }, SUBTITLE)),
-          rooms.length ? h('span', { style: chipAccentStyle }, rooms.length + ' 个房间') : null,
-          ownedCount ? h('span', { style: chipStyle, title: '我创建的（房主）' }, '房主 ' + ownedCount) : null),
-        error ? h('div', { style: errorStyle }, error) : null,
-        notice ? h('div', { style: { ...errorStyle, background: 'rgba(52,199,123,.12)', color: '#2f7d4f', borderColor: 'rgba(52,199,123,.35)' } }, notice) : null,
+      return h('div', { className: 'lx-page' },
+        h('style', null, PANEL_CSS),
+        h('div', { className: 'lx-container' },
+          h('div', { className: 'lx-hero' },
+            h('div', { className: 'lx-hero-icon' }, h(RoomIcon, { size: 22 })),
+            h('div', { className: 'lx-hero-text' },
+              h('div', { className: 'lx-hero-title' }, BRAND),
+              h('div', { className: 'lx-hero-sub' }, SUBTITLE)),
+            h('div', { className: 'lx-hero-badges' },
+              rooms.length ? h('span', { className: 'lx-hero-chip lx-hero-chip-accent' }, rooms.length + ' 个房间') : null,
+              ownedCount ? h('span', { className: 'lx-hero-chip', title: '我创建的（房主）' }, '房主 ' + ownedCount) : null)),
+          error ? h('div', { className: 'lx-alert lx-alert-error' }, error) : null,
+          notice ? h('div', { className: 'lx-alert lx-alert-ok' }, notice) : null,
 
-        state && rooms.length === 0 ? h('div', { style: sectionStyle },
-          h('div', { style: sectionTitleStyle }, '三步开始'),
-          h('div', { style: hintStyle }, '① 在下方创建房间（自动生成 10 位强房号，可设强密码）'),
-          h('div', { style: hintStyle }, '② 把房号+密码发给朋友（建房成功会自动复制到剪贴板）'),
-          h('div', { style: hintStyle }, '③ 对方在「加入房间」发送申请，你在这里点「同意」即可开始'),
-          h('div', { style: hintStyle }, '已有房间？直接用下方「加入房间」填房号申请加入。')) : null,
+          state && rooms.length === 0 ? h('div', { className: 'lx-card' },
+            h('div', { className: 'lx-sec-head' },
+              h('span', { className: 'lx-sec-icon' }, h(SparkIcon)),
+              h('span', { className: 'lx-sec-title' }, '三步开始')),
+            h('div', { className: 'lx-steps' },
+              h('div', { className: 'lx-step' }, h('span', { className: 'lx-step-num' }, '①'), h('span', null, '在下方创建房间（自动生成 10 位强房号，可设强密码）')),
+              h('div', { className: 'lx-step' }, h('span', { className: 'lx-step-num' }, '②'), h('span', null, '把房号+密码发给朋友（建房成功会自动复制到剪贴板）')),
+              h('div', { className: 'lx-step' }, h('span', { className: 'lx-step-num' }, '③'), h('span', null, '对方在「加入房间」发送申请，你在这里点「同意」即可开始'))),
+            h('div', { className: 'lx-sec-hint' }, '已有房间？直接用下方「加入房间」填房号申请加入。')) : null,
 
-        rooms.length
-          ? rooms.map(room => h(RoomCard, {
-              key: room.roomId, room, memberId: state.memberId, busy,
-              onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
-              onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
-              onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
-              onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
-              onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
-            }))
-          : h('div', { style: { ...hintStyle, marginTop: 16, textAlign: 'center', padding: '18px 0' } }, '还没有房间：创建一个，或输入对方给的房间号加入。'),
+          rooms.length
+            ? rooms.map(room => h(RoomCard, {
+                key: room.roomId, room, memberId: state.memberId, busy,
+                onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
+                onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
+                onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
+                onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
+                onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
+              }))
+            : null,
 
-        h('div', { style: sectionStyle },
-          h('div', { style: sectionTitleStyle }, '我的昵称'),
-          h('div', { style: rowStyle },
-            h('input', { style: inputBase, placeholder: '给自己起个名字（对方看到的就是它）', value: nickValue, onChange: e => { setNick(e.target.value); setNickDirty(true) } }),
+          h('div', { className: 'lx-card' },
+            h('div', { className: 'lx-sec-head' },
+              h('span', { className: 'lx-sec-icon' }, h(PersonIcon)),
+              h('span', { className: 'lx-sec-title' }, '我的昵称')),
+            h('div', { className: 'lx-field-row' },
+              h('input', { className: 'lx-input', placeholder: '给自己起个名字（对方看到的就是它）', value: nickValue, onChange: e => { setNick(e.target.value); setNickDirty(true) } }),
+              h('button', {
+                className: 'lx-btn', disabled: busy || !(nickValue || '').trim() || nickValue === savedName,
+                onClick: () => runQuiet(async () => {
+                  const v = await api('/name', { name: (nickValue || '').trim() })
+                  setNickDirty(false)
+                  setNotice('昵称已保存：' + (v.name || nickValue) + '。房间成员现在看到的就是这个名字。')
+                  setTimeout(() => setNotice(''), 8000)
+                }).catch(() => {}),
+              }, '保存')),
+            h('div', { className: 'lx-sec-hint' }, '昵称显示在成员列表和发出的消息里；不填则用机器名。保存后立即对房间内所有成员生效。')),
+
+          h('div', { className: 'lx-card' },
+            h('div', { className: 'lx-sec-head' },
+              h('span', { className: 'lx-sec-icon' }, h(PlusIcon)),
+              h('span', { className: 'lx-sec-title' }, '创建房间')),
+            h('div', { className: 'lx-field-row' },
+              h('input', { className: 'lx-input lx-input-roomid', value: nextRoomId, readOnly: true, title: '强房号：10 位字母数字混合，可点「换一个」重新生成' }),
+              h('button', { className: 'lx-btn', onClick: () => setNextRoomId(genRoomId()), title: '换一个强房号' }, '换一个')),
+            h('div', { className: 'lx-sec-hint', style: { margin: '0 0 10px' } }, '房号已增强：10 位字母+数字混合（约 1 千万亿种组合），不易被猜到'),
+            h('div', { className: 'lx-field-row' },
+              h('input', { className: 'lx-input', placeholder: '密码（可选；≥8 位且含字母和数字）', value: newPassword, onChange: e => setNewPassword(e.target.value) }),
+              h('button', { className: 'lx-btn', onClick: () => setNewPassword(genStrongPassword()), title: '自动生成 14 位强密码' }, '生成强密码')),
             h('button', {
-              style: ghostButton, disabled: busy || !(nickValue || '').trim() || nickValue === savedName,
-              onClick: () => runQuiet(async () => {
-                const v = await api('/name', { name: (nickValue || '').trim() })
-                setNickDirty(false)
-                setNotice('昵称已保存：' + (v.name || nickValue) + '。房间成员现在看到的就是这个名字。')
-                setTimeout(() => setNotice(''), 8000)
-              }).catch(() => {}),
-            }, '保存')),
-          h('div', { style: hintStyle }, '昵称显示在成员列表和发出的消息里；不填则用机器名。保存后立即对房间内所有成员生效。')),
-
-        h('div', { style: sectionStyle },
-          h('div', { style: sectionTitleStyle }, '创建房间'),
-          h('div', { style: rowStyle },
-            h('input', { style: { ...inputBase, letterSpacing: 2, fontWeight: 600 }, value: nextRoomId, readOnly: true, title: '强房号：10 位字母数字混合，可点「换一个」重新生成' }),
-            h('button', { style: ghostButton, onClick: () => setNextRoomId(genRoomId()), title: '换一个强房号' }, '换一个')),
-          h('div', { style: { ...hintStyle, marginBottom: 8 } }, '房号已增强：10 位字母+数字混合（约 1 千万亿种组合），不易被猜到'),
-          h('div', { style: rowStyle },
-            h('input', { style: inputBase, placeholder: '密码（可选；≥8 位且含字母和数字）', value: newPassword, onChange: e => setNewPassword(e.target.value) }),
-            h('button', { style: ghostButton, onClick: () => setNewPassword(genStrongPassword()), title: '自动生成 14 位强密码' }, '生成强密码')),
-          h('button', {
-            style: primaryButton, disabled: busy,
-            onClick: () => run(async () => {
-              const v = await api('/create', { roomId: nextRoomId, password: newPassword })
-              setNewPassword('')
-              setNextRoomId(genRoomId())
-              const r = v.room || {}
-              if (r.roomId) {
-                const lines = ['【灵犀】邀请你加入我的房间', '房号：' + r.roomId]
-                if (r.password) lines.push('密码：' + r.password)
-                lines.push('在「灵犀」面板 → 加入房间，填房号' + (r.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
-                lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
-                lines.push(LATEST_TGZ_URL)
-                try {
-                  await navigator.clipboard.writeText(lines.join('\n'))
-                  setNotice('房间 ' + r.roomId + ' 已创建，房间信息（房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
-                } catch {
-                  setNotice('房间 ' + r.roomId + ' 已创建。复制房间信息失败，可在房间卡片里点「复制房间信息」。')
+              className: 'lx-btn lx-btn-primary lx-btn-block', disabled: busy,
+              onClick: () => run(async () => {
+                const v = await api('/create', { roomId: nextRoomId, password: newPassword })
+                setNewPassword('')
+                setNextRoomId(genRoomId())
+                const r = v.room || {}
+                if (r.roomId) {
+                  const lines = ['【灵犀】邀请你加入我的房间', '房号：' + r.roomId]
+                  if (r.password) lines.push('密码：' + r.password)
+                  lines.push('在「灵犀」面板 → 加入房间，填房号' + (r.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
+                  lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
+                  lines.push(LATEST_TGZ_URL)
+                  try {
+                    await navigator.clipboard.writeText(lines.join('\n'))
+                    setNotice('房间 ' + r.roomId + ' 已创建，房间信息（房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
+                  } catch {
+                    setNotice('房间 ' + r.roomId + ' 已创建。复制房间信息失败，可在房间卡片里点「复制房间信息」。')
+                  }
+                  setTimeout(() => setNotice(''), 10000)
                 }
-                setTimeout(() => setNotice(''), 10000)
-              }
-              return v
-            }).catch(() => {}),
-          }, '创建房间（自动建工作区）')),
+                return v
+              }).catch(() => {}),
+            }, '创建房间（自动建工作区）')),
 
-        h('div', { style: sectionStyle },
-          h('div', { style: sectionTitleStyle }, '加入房间'),
-          h('div', { style: rowStyle },
-            h('input', { style: inputBase, placeholder: '房间号', value: joinId, onChange: e => setJoinId(e.target.value) }),
-            h('input', { style: inputBase, placeholder: '密码（可选）', value: joinPassword, onChange: e => setJoinPassword(e.target.value) })),
-          h('button', {
-            style: primaryButton, disabled: busy || joinId.trim() === '',
-            onClick: () => run(async () => {
-              const v = await api('/join', { roomId: joinId.trim(), password: joinPassword })
-              setJoinId(''); setJoinPassword('')
-              return v
-            }).catch(() => {}),
-          }, '发送加入申请（需房主同意）'),
-        h('div', { style: { ...hintStyle, marginTop: 6 } }, '每个对话只显示自己的记录；新对话不会自动载入旧记录，需要延续时直接让 AI 把进展写成交接单文件、到新对话再让 AI 读取。')),
+          h('div', { className: 'lx-card' },
+            h('div', { className: 'lx-sec-head' },
+              h('span', { className: 'lx-sec-icon' }, h(EnterIcon)),
+              h('span', { className: 'lx-sec-title' }, '加入房间')),
+            h('div', { className: 'lx-join-grid' },
+              h('input', { className: 'lx-input', placeholder: '房间号', value: joinId, onChange: e => setJoinId(e.target.value) }),
+              h('input', { className: 'lx-input', placeholder: '密码（可选）', value: joinPassword, onChange: e => setJoinPassword(e.target.value) })),
+            h('button', {
+              className: 'lx-btn lx-btn-primary lx-btn-block', disabled: busy || joinId.trim() === '',
+              onClick: () => run(async () => {
+                const v = await api('/join', { roomId: joinId.trim(), password: joinPassword })
+                setJoinId(''); setJoinPassword('')
+                return v
+              }).catch(() => {}),
+            }, '发送加入申请（需房主同意）'),
+            h('div', { className: 'lx-sec-hint' }, '每个对话只显示自己的记录；新对话不会自动载入旧记录，需要延续时直接让 AI 把进展写成交接单文件、到新对话再让 AI 读取。')),
 
-        h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-          h(SparkIcon),
-          '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。',
-          h('span', { style: { flex: 1 } }),
-          h('button', { style: { ...smallButton, padding: '3px 9px' }, onClick: copyInstallGuide, title: '复制给朋友的安装步骤（含索引地址）' }, '复制朋友的安装指引')))
+          h('div', { className: 'lx-footer' },
+            h('span', { className: 'lx-footer-text' },
+              h(SparkIcon),
+              '灵犀 · 每个房间 = 一个工作区，可开多个对话；只有房主同意的人才能进入，房主可随时移除成员。'),
+            h('button', { className: 'lx-btn lx-btn-sm', onClick: copyInstallGuide, title: '复制给朋友的安装步骤（含索引地址）' }, '复制朋友的安装指引'))))
     }
 
     return {

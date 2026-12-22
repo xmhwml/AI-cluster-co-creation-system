@@ -89,6 +89,7 @@ try {
   const text = renderPanel([])
   check('Panel renders without rooms', text.includes('灵犀') && text.includes('创建房间') && text.includes('加入房间'), text.slice(0, 200))
   check('Panel renders nickname section', text.includes('我的昵称') && text.includes('保存'), text.slice(0, 300))
+  check('Panel styling uses DSH theme tokens (light/dark aware)', text.includes('--dsw-alias-label-primary') && text.includes('--dsw-alias-card-fill') && text.includes('lx-hero'), text.slice(0, 200))
   const guideText = renderPanel([{ memberId: 'm-me', rooms: [], myName: 'me' }])
   check('Panel renders 3-step guide when no rooms', guideText.includes('三步开始') && guideText.includes('①'), guideText.slice(0, 200))
 } catch (error) { check('Panel renders without rooms', false, error.stack || String(error)) }
