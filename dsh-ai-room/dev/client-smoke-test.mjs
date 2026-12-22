@@ -82,7 +82,7 @@ const check = (label, cond, detail) => {
 }
 
 // 1) apply 注册槽位
-check('apply registers main + sidebar + conversation frame + header action slots', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.hero.frame'] === 'function' && typeof registered['conversation.session.header.actions'] === 'function', Object.keys(registered).join(','))
+check('apply registers main + sidebar + conversation frame slots (no header actions)', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.hero.frame'] === 'function' && typeof registered['conversation.session.header.actions'] === 'undefined', Object.keys(registered).join(','))
 
 // 2) 无房间时渲染
 try {
@@ -128,53 +128,42 @@ try {
   check('RoomCard renders pending approval area', text.includes('加入申请（待审批）') && text.includes('PeerName'), text.slice(0, 500))
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
-  check('RoomCard renders 复制房间信息 + 复制邀请串 buttons', text.includes('复制房间信息') && text.includes('复制邀请串'), text.slice(0, 500))
-  check('RoomCard renders conv rows + 主对话 chip + 删除 button', text.includes('主对话') && text.includes('新建对话') && text.includes('删除'), text.slice(0, 500))
+  check('RoomCard renders 复制房间信息 + 复制邀请串 in the header row', text.includes('复制房间信息') && text.includes('复制邀请串') && text.indexOf('复制房间信息') < text.indexOf('共享文件夹：'), text.slice(0, 500))
+  check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
 // 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
 try {
   const frame = registered['conversation.hero.frame']
-  const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a', handover: { exists: true }, quotaOk: true }
+  const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a', quotaOk: true }
   const fakeMessages = [
     { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
   ]
-  beginHooks(['session-a', fakeRoom, 'm-me', fakeMessages, [], false, false, '', false, true])
+  beginHooks(['session-a', fakeRoom, 'm-me', fakeMessages, [], false, false, false, true])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
-  check('room frame uses native-style chat (no custom toolbar, no room-record tab)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单'), frameText.slice(0, 600))
-  // 空对话：显示房间信息 + 读取交接单按钮（空白会话的原生标题栏会隐藏，按钮由聊天区兜底）
-  beginHooks(['session-a', fakeRoom, 'm-me', [], [], false, false, '', false, true])
+  check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 600))
+  // 空对话：只显示房间信息，不再有交接单按钮
+  beginHooks(['session-a', fakeRoom, 'm-me', [], [], false, false, false, true])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const emptyText = texts.join(' ')
-  check('empty room conversation shows room caption + handover read button', emptyText.includes('灵犀 KXANSWSAQ4') && emptyText.includes('这个对话还没有消息') && emptyText.includes('读取交接单'), emptyText.slice(0, 400))
+  check('empty room conversation shows room caption without handover button', emptyText.includes('灵犀 KXANSWSAQ4') && emptyText.includes('这个对话还没有消息') && !emptyText.includes('读取交接单'), emptyText.slice(0, 400))
   // 离线成员不在 members 里，但历史消息仍要显示作者名
   const loneRoom = { ...fakeRoom, members: [{ id: 'm-me', side: 'local' }] }
-  beginHooks(['session-a', loneRoom, 'm-me', fakeMessages, [], false, false, '', false, true])
+  beginHooks(['session-a', loneRoom, 'm-me', fakeMessages, [], false, false, false, true])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const loneText = texts.join(' ')
   check('author labels still appear for offline members in history', loneText.includes('zcj') && loneText.includes('LAPTOP 的 AI'), loneText.slice(0, 400))
-  beginHooks(['session-not-room', null, 'm-me', [], [], false, false, '', false, true])
+  beginHooks(['session-not-room', null, 'm-me', [], [], false, false, false, true])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))
-  // 原生标题栏里的交接单按钮
-  const header = registered['conversation.session.header.actions']
-  beginHooks([{ memberId: 'm-me', rooms: [fakeRoom] }, false])
-  texts = []
-  walk(header({ sessionId: 'session-a' }))
-  const headerText = texts.join(' ')
-  check('header actions expose handover buttons in room sessions', headerText.includes('生成交接单') && headerText.includes('读取交接单'), headerText.slice(0, 200))
-  beginHooks([{ memberId: 'm-me', rooms: [fakeRoom] }, false])
-  texts = []
-  walk(header({ sessionId: 'session-not-room' }))
-  check('header actions hide outside room sessions', texts.join(' ').trim() === '', texts.join(' ').slice(0, 120))
 } catch (error) { check('room frame renders', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)

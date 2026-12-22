@@ -154,15 +154,6 @@ export class RouteServer {
         const created = await this.actions.createRoomSession(room)
         return respondJson(res, 200, { ok: true, sessionId: created.sessionId, room: this.hub.roomView(created.room) })
       }
-      if (req.method === 'POST' && route === '/ai-room-ui/handover') {
-        const room = this.hub.getRoom(String(body.roomId || ''))
-        if (!room) return respondJson(res, 404, { error: 'room not found' })
-        const action = body.action === 'read' ? 'read' : body.action === 'generate' ? 'generate' : null
-        if (!action) return respondJson(res, 400, { error: 'action must be generate or read' })
-        const sessionId = typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined
-        const result = await this.actions.handover(room, action, sessionId)
-        return respondJson(res, 200, { ok: true, sessionId: result.sessionId, action: result.action, file: result.file, room: this.hub.roomView(room) })
-      }
       if (req.method === 'POST' && route === '/ai-room-ui/set-primary') {
         const room = this.hub.getRoom(String(body.roomId || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })

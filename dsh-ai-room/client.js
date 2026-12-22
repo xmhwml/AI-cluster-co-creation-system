@@ -1,4 +1,4 @@
-/** 灵犀（ai-room）面板 + 对话区房间聊天：每个对话只显示自己的记录；用交接单延续进展。 */
+/** 灵犀（ai-room）面板 + 对话区房间聊天：每个对话只显示自己的记录。 */
 window.__ModuleLoader__.load({
   id: 'dsh-ai-room',
   factory(require) {
@@ -114,7 +114,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
      * 房间聊天：视觉沿用 DSH 原生聊天——用户右侧浅色气泡、AI 左侧 Markdown（无气泡）、
      * 原生分隔线/状态行/回到最新按钮。只显示当前对话自己的记录。
      */
-    function RoomChat({ messages, memberId, showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '', emptyAction = null }) {
+    function RoomChat({ messages, memberId, showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
@@ -211,8 +211,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         rows.push(h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '48px 12px', textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))' } },
           emptyRoom ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-caption)' } }, emptyRoom) : null,
           h('div', null, emptyTitle || '这个对话还没有消息'),
-          emptyHint ? h('div', { style: { fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))', maxWidth: 420 } }, emptyHint) : null,
-          emptyAction ? h('div', { style: { marginTop: 6 } }, emptyAction) : null))
+          emptyHint ? h('div', { style: { fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))', maxWidth: 420 } }, emptyHint) : null))
       }
       const column = h('div', { style: { width: '100%', maxWidth: 'var(--dsh-chat-content-width, 880px)', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 } },
         hasMore && onLoadMore
@@ -272,8 +271,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     const ghostButton = { padding: '6px 12px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap' }
     const smallButton = { ...ghostButton, padding: '3px 9px', fontSize: 12, borderRadius: 7 }
     const primaryButton = { padding: '9px 0', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg, #5b7cfa, #8b5cf6)', color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, width: '100%', marginTop: 4, letterSpacing: 0.5, boxShadow: '0 2px 8px rgba(91,124,250,.30)' }
-    const pickerItem = { display: 'flex', gap: 8, alignItems: 'center', width: '100%', textAlign: 'left', padding: '8px 10px', borderRadius: 9, border: '1px solid ' + BORDER, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 12, marginBottom: 6 }
-    const convRowStyle = { display: 'flex', gap: 8, alignItems: 'center', padding: '5px 8px', borderRadius: 9, marginBottom: 3, background: 'rgba(91,124,250,.06)' }
     const bannerWarnStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(245,158,11,.12)', color: '#b45309', border: '1px solid rgba(245,158,11,.30)' }
     const bannerDangerStyle = { marginTop: 8, padding: '7px 10px', borderRadius: 9, fontSize: 12, background: 'rgba(211,47,47,.10)', color: '#d33', border: '1px solid rgba(211,47,47,.25)' }
     const pendingBoxStyle = { marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.30)' }
@@ -289,50 +286,10 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] { padding-bottom: 0 !important; }',
       '@keyframes lingxi-pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }',
       '.lingxi-running-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; animation: lingxi-pulse 1.1s ease-in-out infinite; }',
-      '.lingxi-empty-action:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.12)) !important; }',
     ].join('\n')
-
-    /** 原生会话标题栏里的「生成/读取交接单」按钮（只在房间会话中出现；空白会话由聊天区的按钮兜底）。 */
-    function HandoverActions({ sessionId }) {
-      const [state, setState] = React.useState(null)
-      const [busy, setBusy] = React.useState(false)
-      React.useEffect(() => {
-        let cancelled = false
-        api('/state').then(st => { if (!cancelled) setState(st) }).catch(() => {})
-        const onState = ev => { if (!cancelled && ev && ev.detail) setState(ev.detail) }
-        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('lingxi:room-state', onState)
-        return () => {
-          cancelled = true
-          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('lingxi:room-state', onState)
-        }
-      }, [])
-      const room = state && Array.isArray(state.rooms)
-        ? state.rooms.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
-        : null
-      if (!room || !sessionId) return null
-      const exists = !!(room.handover && room.handover.exists)
-      const notify = text => {
-        if (typeof window !== 'undefined' && window.dispatchEvent) {
-          window.dispatchEvent(new CustomEvent('lingxi:notice', { detail: { text } }))
-        }
-      }
-      const act = action => {
-        if (busy) return
-        setBusy(true)
-        api('/handover', { roomId: room.roomId, action, sessionId })
-          .then(v => notify(action === 'generate' ? '已让 AI 整理交接单（写入 ' + (v.file || '交接单.md') + '）…' : '已让 AI 读取交接单…'))
-          .catch(e => notify('操作失败：' + e.message))
-          .finally(() => setBusy(false))
-      }
-      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 2, marginLeft: 4 } },
-        h('style', null, '.lingxi-hd-btn{height:26px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:26px;white-space:nowrap;cursor:pointer}.lingxi-hd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.lingxi-hd-btn:disabled{opacity:.45;cursor:default}'),
-        h('button', { type: 'button', className: 'lingxi-hd-btn', disabled: busy, title: '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md', onClick: () => act('generate') }, '生成交接单'),
-        h('button', { type: 'button', className: 'lingxi-hd-btn', disabled: busy || !exists, title: exists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => act('read') }, '读取交接单'))
-    }
 
     function RoomFrame({ children }) {
       const rootRef = React.useRef(null)
-      const noticeTimerRef = React.useRef(null)
       const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
       const [memberId, setMemberId] = React.useState('')
@@ -340,23 +297,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [sessionOlder, setSessionOlder] = React.useState([])
       const [sessionHasMore, setSessionHasMore] = React.useState(false)
       const [loadingOlder, setLoadingOlder] = React.useState(false)
-      const [notice, setNotice] = React.useState('')
       const [sessionRunning, setSessionRunning] = React.useState(false)
       const [isChatView, setIsChatView] = React.useState(true)
-      React.useEffect(() => {
-        const onNotice = ev => {
-          const text = ev && ev.detail && ev.detail.text
-          if (!text) return
-          setNotice(text)
-          if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
-          noticeTimerRef.current = setTimeout(() => { setNotice(''); noticeTimerRef.current = null }, 6000)
-        }
-        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('lingxi:notice', onNotice)
-        return () => {
-          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('lingxi:notice', onNotice)
-          if (noticeTimerRef.current) { clearTimeout(noticeTimerRef.current); noticeTimerRef.current = null }
-        }
-      }, [])
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -384,7 +326,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         setSessionLatest([])
         setSessionOlder([])
         setSessionHasMore(false)
-        setNotice('')
         setSessionRunning(false)
         if (!sessionId) { setRoom(null); return undefined }
         let cancelled = false
@@ -395,9 +336,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             const found = rows.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
             setMemberId(st.memberId || '')
             setRoom(found || null)
-            if (typeof window !== 'undefined' && window.dispatchEvent) {
-              window.dispatchEvent(new CustomEvent('lingxi:room-state', { detail: st }))
-            }
           }).catch(() => {})
         }
         loadState()
@@ -438,22 +376,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           .catch(() => {})
           .finally(() => setLoadingOlder(false))
       }
-      const readFromEmpty = () => {
-        if (!room || !sessionId) return
-        setNotice('已让 AI 读取交接单…')
-        api('/handover', { roomId: room.roomId, action: 'read', sessionId })
-          .then(() => setNotice('已让 AI 读取交接单…'))
-          .catch(e => setNotice('操作失败：' + e.message))
-      }
       if (!room || !isChatView) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
-      const handoverExists = !!(room.handover && room.handover.exists)
-      const emptyAction = handoverExists
-        ? h('button', {
-            type: 'button', className: 'lingxi-empty-action',
-            onClick: readFromEmpty,
-            style: { height: 32, padding: '0 14px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md)', background: 'var(--dsw-alias-button-elevated-fill, var(--dsw-alias-interactive-bg-hover-solid))', color: 'var(--dsw-alias-label-primary)', fontSize: 13, cursor: 'pointer' },
-          }, '读取交接单')
-        : null
       return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', width: '100%' } },
         h('style', null, ROOM_FRAME_CSS),
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
@@ -465,14 +388,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
             emptyRoom: '灵犀 ' + room.roomId + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
             emptyTitle: '这个对话还没有消息',
-            emptyHint: handoverExists
-              ? '需要延续之前的进展？先读取共享文件夹里的交接单。'
-              : '在下方输入框说句话开始吧；开始后顶部会出现「生成交接单 / 读取交接单」。',
-            emptyAction,
+            emptyHint: '在下方输入框说句话开始吧；每个对话只保留自己的记录。',
           })),
-        notice
-          ? h('div', { style: { flexShrink: 0, textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(18px + var(--dsh-content-font-delta-secondary, 0px))', padding: '4px 16px 0' } }, notice)
-          : null,
         h('div', { style: { flexShrink: 0 } }, children))
     }
 
@@ -512,37 +429,10 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           : null)
     }
 
-    function SessionPicker({ onPick, onClose, exclude = [] }) {
-      const [sessions, setSessions] = React.useState(null)
-      const [error, setError] = React.useState('')
-      React.useEffect(() => {
-        api('/sessions').then(v => setSessions((v.sessions || []).filter(s => !s.blank && !exclude.includes(s.sessionId)))).catch(e => setError(e.message))
-      }, [])
-      return h('div', { style: { marginTop: 8, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER } },
-        h('div', { style: { ...labelStyle, fontWeight: 600, marginBottom: 8 } }, '选择要载入的已有对话（它的记录会被复制到房间工作区的某个对话里，原对话不变）'),
-        error ? h('div', { style: errorStyle }, error) : null,
-        sessions === null ? h('div', { style: hintStyle }, '加载中…') : null,
-        Array.isArray(sessions) && sessions.length === 0 ? h('div', { style: hintStyle }, '本机没有可载入的对话') : null,
-        Array.isArray(sessions) ? sessions.map(s => h('button', {
-          key: s.sessionId, style: pickerItem,
-          onClick: () => onPick(s.sessionId),
-        }, [
-          h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            (s.title || '未命名对话') + ' · ' + (s.cwd ? s.cwd.split(/[\\/]/).pop() : '')),
-          h('span', { style: hintStyle }, new Date(s.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })),
-        ])) : null,
-        h('button', { style: { ...ghostButton, marginTop: 2 }, onClick: onClose }, '取消'))
-    }
-
-    function RoomCard({ room, memberId, busy, onToggle, onLeave, onOpen, onNewSession, onSetPrimary, onDelete, onApprove, onReject, onKick, onImport, titles = {} }) {
+    function RoomCard({ room, memberId, busy, onToggle, onLeave, onApprove, onReject, onKick }) {
       const self = room.members.find(m => m.id === memberId)
-      const [picking, setPicking] = React.useState(false)
-      const [importSource, setImportSource] = React.useState(null)
       const [copied, setCopied] = React.useState('')
       const [showPw, setShowPw] = React.useState(false)
-      const convs = Array.isArray(room.sessions) ? room.sessions : []
-      const cleanTitle = text => (/^【(房间|载入的历史对话|灵犀交接)/.test(text || '') ? ('灵犀 ' + room.roomId) : (text || ''))
-      const convName = sid => cleanTitle(titles[sid]) || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
@@ -564,11 +454,13 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return h('div', { style: cardStyle },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: 0.5, marginRight: 2 } }, '房间 ' + room.roomId),
+          h('button', { style: smallButton, onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
+          h('button', { style: smallButton, onClick: copyInvite }, '复制邀请串'),
           room.hasPassword ? h('span', { style: chipStyle, title: '设置了密码' }, '🔒 加密') : null,
           isOwner ? h('span', { style: chipAccentStyle }, '房主') : null,
           h('span', { style: chipStyle }, room.relay ? '公网中继' : '直连'),
-          room.handover && room.handover.exists ? h('span', { style: chipStyle, title: '共享文件夹里已有 交接单.md' }, '有交接单') : null,
           h('span', { style: { flex: 1 } }),
+          copied ? h('span', { style: { ...hintStyle, color: '#2f7d4f' } }, copied) : null,
           h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, onClick: () => onLeave(room.roomId) }, '退出')),
         h('div', { style: { ...linkPathStyle, marginTop: 6 } }, '共享文件夹：' + room.sharedFolder),
         h('div', { style: { ...linkPathStyle, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
@@ -577,42 +469,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         awaiting ? h('div', { style: bannerWarnStyle }, '⏳ 已发送加入申请，等待房主同意…（房主在面板里点「同意」后即可参与）') : null,
         room.kicked ? h('div', { style: bannerDangerStyle }, '⛔ 已被房主移出/拒绝加入，无法参与此房间。') : null,
         room.quotaOk === false ? h('div', { style: { ...hintStyle, marginTop: 6 } }, '本机额度暂时用尽：房间消息已暂停注入 AI（仍会显示在聊天里），恢复额度后在本对话发一条消息即可自动补上。') : null,
-
-        h('div', { style: { ...sectionTitleStyle, marginTop: 12 } }, '对话（房间工作区 · 可开多个对话）'),
-        h('div', { style: { ...hintStyle, marginBottom: 6 } }, '与左侧「灵犀 ' + room.roomId + '」工作区的对话同步；每个对话只保留自己的记录，新对话不会自动载入旧记录。要延续进展：在旧对话里点「生成交接单」，新对话里点「读取交接单」' + (room.handover && room.handover.exists ? '（已有交接单）' : '')),
-        convs.length === 0 ? h('div', { style: hintStyle }, '还没有对话：点下方「＋ 新建对话」，或到左侧「灵犀 ' + room.roomId + '」工作区新建一个对话') : null,
-        ...convs.map(sid => h('div', { key: sid, style: convRowStyle },
-          h('span', { style: { ...dotStyle, background: sid === room.localSessionId ? '#34c77b' : '#9aa4b2' } }),
-          h('span', { style: { ...labelStyle, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, convName(sid)),
-          sid === room.localSessionId ? h('span', { style: chipAccentStyle, title: '接收房间消息的对话' }, '主对话') : null,
-          sid !== room.localSessionId
-            ? h('button', { style: smallButton, disabled: busy, onClick: () => onSetPrimary(room.roomId, sid) }, '设为接收')
-            : null,
-          h('button', { style: smallButton, onClick: () => onOpen(sid) }, '打开'),
-          h('button', { style: { ...smallButton, color: '#d33', borderColor: 'rgba(211,47,47,.35)' }, disabled: busy, title: '删除这个对话（左侧工作区同步移除）', onClick: () => {
-            const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
-              ? window.confirm('删除对话「' + convName(sid) + '」？\n它会从房间工作区和左侧工作区移除（归档，不再显示）；聊天记录仍保留在房间日志里。')
-              : true
-            if (ok) onDelete(room.roomId, sid)
-          } }, '删除'))),
-        h('div', { style: { ...rowStyle, marginTop: 6, marginBottom: 0, flexWrap: 'wrap' } },
-          h('button', { style: ghostButton, disabled: busy, onClick: () => onNewSession(room.roomId) }, '＋ 新建对话'),
-          h('button', { style: ghostButton, disabled: busy, onClick: () => setPicking(v => !v) }, picking ? '收起列表' : '导入其他对话记录…'),
-          h('button', { style: ghostButton, onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
-          h('button', { style: ghostButton, onClick: copyInvite }, '复制邀请串'),
-          copied ? h('span', { style: { ...hintStyle, color: '#2f7d4f' } }, copied) : null),
-        picking ? h(SessionPicker, {
-          exclude: convs,
-          onPick: sessionId => { setPicking(false); setImportSource(sessionId) },
-          onClose: () => setPicking(false),
-        }) : null,
-        importSource ? h('div', { style: { marginTop: 8, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER } },
-          h('div', { style: { ...labelStyle, fontWeight: 600, marginBottom: 8 } }, '把所选对话的记录载入到房间工作区的哪个对话？'),
-          ...convs.map(sid => h('button', {
-            key: sid, style: pickerItem, disabled: busy,
-            onClick: () => { const src = importSource; setImportSource(null); onImport(room.roomId, src, sid) },
-          }, convName(sid) + (sid === room.localSessionId ? '（主对话）' : ''))),
-          h('button', { style: { ...ghostButton, marginTop: 2 }, onClick: () => setImportSource(null) }, '取消')) : null,
 
         isOwner && pending.length
           ? h('div', { style: pendingBoxStyle },
@@ -640,7 +496,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
 
     function Panel() {
       const [state, setState] = React.useState(null)
-      const [titles, setTitles] = React.useState({})
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState(false)
@@ -668,14 +523,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [nextRoomId, setNextRoomId] = React.useState(genRoomId)
 
       const refresh = React.useCallback(() => {
-        Promise.all([
-          api('/state'),
-          api('/sessions').then(v => v.sessions || []).catch(() => []),
-        ]).then(([stateValue, sessions]) => {
+        api('/state').then(stateValue => {
           setState(stateValue)
-          const map = {}
-          for (const s of sessions) map[s.sessionId] = s.title || ''
-          setTitles(map)
           setError('')
         }).catch(e => setError(e.message))
       }, [])
@@ -692,10 +541,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const runQuiet = fn => {
         setBusy(true)
         return Promise.resolve(fn()).then(refresh).catch(e => setError(e.message)).finally(() => setBusy(false))
-      }
-      const openSession = sessionId => {
-        if (!sessionId) return
-        try { ctx.uiWorkspace.openSession(sessionId) } catch (e) { setError('打开对话失败：' + (e?.message || e)) }
       }
       const copyInstallGuide = () => {
         const lines = [
@@ -744,18 +589,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
 
         rooms.length
           ? rooms.map(room => h(RoomCard, {
-              key: room.roomId, room, memberId: state.memberId, busy, titles,
-              onImport: (roomId, sourceSessionId, targetSessionId) => runQuiet(() => api('/import-session', { roomId, sourceSessionId, targetSessionId })),
+              key: room.roomId, room, memberId: state.memberId, busy,
               onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
               onLeave: roomId => runQuiet(() => api('/leave', { roomId })),
-              onOpen: openSession,
-              onNewSession: roomId => runQuiet(async () => {
-                const v = await api('/new-session', { roomId })
-                if (v.sessionId) openSession(v.sessionId)
-                return v
-              }),
-              onSetPrimary: (roomId, sessionId) => runQuiet(() => api('/set-primary', { roomId, sessionId })),
-              onDelete: (roomId, sessionId) => runQuiet(() => api('/delete-session', { roomId, sessionId })),
               onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
               onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
               onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
@@ -824,7 +660,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
               return v
             }).catch(() => {}),
           }, '发送加入申请（需房主同意）'),
-        h('div', { style: { ...hintStyle, marginTop: 6 } }, '每个对话只显示自己的记录；新对话不会自动载入旧记录，需要延续时在旧对话点「生成交接单」、新对话点「读取交接单」。')),
+        h('div', { style: { ...hintStyle, marginTop: 6 } }, '每个对话只显示自己的记录；新对话不会自动载入旧记录，需要延续时直接让 AI 把进展写成交接单文件、到新对话再让 AI 读取。')),
 
         h('div', { style: { ...hintStyle, marginTop: 18, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
           h(SparkIcon),
@@ -834,7 +670,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     }
 
     return {
-      inject: ['slots', 'uiWorkspace'],
+      inject: ['slots'],
       apply(ctx) {
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist', id: PANEL_ID, order: 25, label: BRAND,
@@ -845,9 +681,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
           name: 'conversation.hero.frame', id: 'ai-room-chat-frame', order: 1000,
         }, RoomFrame))
-        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-          name: 'conversation.session.header.actions', id: 'ai-room-handover', order: 30,
-        }, HandoverActions))
       },
     }
   },

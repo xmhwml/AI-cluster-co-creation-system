@@ -6,7 +6,7 @@ import { applyPeerResponse } from './peer-files.js'
 const PARAMETERS = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick', 'handover', 'read_handover'], description: 'create 建房（可带密码，密码需≥8位含字母和数字）；join 用邀请串或「房号+可选密码」申请加入（等房主同意）；invite 补发邀请串；status 列出房间、待审批申请与成员状态；leave 退出房间；toggle 切换本机开关；bind 把房间绑到已有会话（房主与组员都可用）；new_session 在房间工作区新建一个对话（并设为接收房间消息的主对话）；set_primary 把房间工作区里的某个对话设为接收房间消息的主对话；approve 房主同意某人的加入申请；reject 房主拒绝加入申请；kick 房主移除已加入的成员；handover 让当前对话的 AI 把进展整理成 交接单.md 写入共享文件夹；read_handover 让当前对话的 AI 读取共享文件夹里的 交接单.md 继续工作。' },
+    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick'], description: 'create 建房（可带密码，密码需≥8位含字母和数字）；join 用邀请串或「房号+可选密码」申请加入（等房主同意）；invite 补发邀请串；status 列出房间、待审批申请与成员状态；leave 退出房间；toggle 切换本机开关；bind 把房间绑到已有会话（房主与组员都可用）；new_session 在房间工作区新建一个对话（并设为接收房间消息的主对话）；set_primary 把房间工作区里的某个对话设为接收房间消息的主对话；approve 房主同意某人的加入申请；reject 房主拒绝加入申请；kick 房主移除已加入的成员。' },
     roomId: { type: 'string', description: '房间号（create 可留空自动生成 10 位强房号；自定义需≥8位且含字母和数字）。' },
     sessionId: { type: 'string', description: 'bind/set_primary 用：本机会话 id（面板会话列表或会话引用里可得）。' },
     memberId: { type: 'string', description: 'approve/reject/kick 用：申请加入或要移除的成员 id（status 的 pending/members 里有）。' },
@@ -45,7 +45,7 @@ export function roomManageTool(deps) {
   const { hub, bridge, relay, config, origin, machine, actions } = deps
   return {
     name: 'room_manage',
-    description: '管理 AI 跨电脑共享对话房间（灵犀，ai-room 插件）。房间即工作区，可开多个对话；新对话不会自动载入旧记录，需要延续时用 handover 生成 交接单.md，再让新对话用 read_handover 读取。create=建房（随机房号，可设密码）；join=「房号+可选密码」经公网中继申请加入（等房主同意），或用邀请串直连加入；new_session=在房间工作区新建一个对话并设为主对话；set_primary=把房间工作区里的某个对话设为接收房间消息的主对话；bind=把房间绑到本机已有会话；handover=让当前对话的 AI 把进展写成共享文件夹里的 交接单.md；read_handover=让当前对话的 AI 读取 交接单.md；invite=补发邀请串；status=列出房间、对话、成员、AI 与 token 余量；leave=退出房间。用户说"建房/开个房间/加入房间/房间状态/在房间开个新对话/总结成交接单/读交接单"时使用。',
+    description: '管理 AI 跨电脑共享对话房间（灵犀，ai-room 插件）。房间即工作区，可开多个对话；新对话不会自动载入旧记录。需要延续进展时，直接按用户要求用普通文件工具把进展写成交接单文件（如共享文件夹里的 交接单.md）或读取它，没有专用插件动作。create=建房（随机房号，可设密码）；join=「房号+可选密码」经公网中继申请加入（等房主同意），或用邀请串直连加入；new_session=在房间工作区新建一个对话并设为主对话；set_primary=把房间工作区里的某个对话设为接收房间消息的主对话；bind=把房间绑到本机已有会话；invite=补发邀请串；status=列出房间、对话、成员、AI 与 token 余量；leave=退出房间。用户说"建房/开个房间/加入房间/房间状态/在房间开个新对话"时使用。',
     parameters: PARAMETERS,
     output: { schema: OUTPUT_SCHEMA, render: textRender },
     timeoutMs: 60000,
@@ -113,20 +113,6 @@ export function roomManageTool(deps) {
           else {
             await actions.kickMember(room, args.memberId.trim())
             result = { ok: true, roomId: room.id, memberId: args.memberId, hint: '已把该成员移出房间。' }
-          }
-        } else if (action === 'handover' || action === 'read_handover') {
-          const room = hub.getRoom(String(args.roomId || ''))
-          if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
-          else {
-            const sessionId = typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : undefined
-            const mode = action === 'handover' ? 'generate' : 'read'
-            const done = await actions.handover(room, mode, sessionId)
-            result = {
-              ok: true, roomId: room.id, sessionId: done.sessionId, file: done.file,
-              hint: mode === 'generate'
-                ? `已让对话里的 AI 整理交接单，写入共享文件夹的 ${done.file}；完成后可在新对话里用 read_handover 读取。`
-                : `已让对话里的 AI 读取 ${done.file} 并接着工作。`,
-            }
           }
         } else if (action === 'join') {
           const parsed = args.invite ? parseInvite(args.invite) : undefined

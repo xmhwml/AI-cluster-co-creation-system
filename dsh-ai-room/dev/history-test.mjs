@@ -1,11 +1,10 @@
-/** 桩测试：房间历史同步（不再自动注入 AI 上下文）、交接单生成/读取、当前对话记录读取。 */
+/** 桩测试：房间历史同步（不再自动注入 AI 上下文）、交接单专用动作已移除、当前对话记录读取。 */
 import { pathToFileURL } from 'node:url'
 import nodePath from 'node:path'
 import nodeFs from 'node:fs'
 import nodeOs from 'node:os'
 
 const { SessionBridge } = await import(pathToFileURL(nodePath.join('D:\\', '插件', 'dsh-ai-room', 'lib', 'session-bridge.js')).href)
-const { sha1 } = await import(pathToFileURL(nodePath.join('D:\\', '插件', 'dsh-ai-room', 'lib', 'util.js')).href)
 
 const root = nodePath.join(nodeOs.tmpdir(), 'air-history-test-' + Date.now())
 nodeFs.mkdirSync(root, { recursive: true })
@@ -73,19 +72,8 @@ const asked2 = sent.length
 await bridge.admitInbound(room, { id: 'hr-2', kind: 'history-request', from: { id: 'peer-1', name: '组员' } }, 'peer-1')
 check('non-owner does not reply history', sent.length === asked2)
 
-// 4) 生成交接单：让当前对话 AI 写 交接单.md，且提示本身不回传房间
-const gen = await bridge.handover(room, 'generate', 'sess-1')
-check('handover generate prompts the conversation AI', gen.file === '交接单.md' && prompts.length === 1 && prompts[0].sessionId === 'sess-1' && prompts[0].content[0].text.startsWith('【灵犀交接】') && prompts[0].content[0].text.includes('交接单.md'), JSON.stringify(prompts[0]?.content?.[0]?.text?.slice(0, 60)))
-const binding = bridge.bindings.get(room.id)?.get('sess-1')
-check('handover prompt is fingerprinted (not broadcast)', binding?.fingerprints?.has(sha1(prompts[0].content[0].text)) === true)
-
-// 5) 读取交接单：文件不存在时报错；存在时提示 AI 读取
-let readError = ''
-try { await bridge.handover(room, 'read', 'sess-1') } catch (error) { readError = error.message }
-check('handover read fails before the file exists', readError.includes('交接单.md'), readError)
-nodeFs.writeFileSync(nodePath.join(root, '交接单.md'), '# 交接单\n内容\n')
-const rd = await bridge.handover(room, 'read', 'sess-1')
-check('handover read prompts the conversation AI to read the file', rd.action === 'read' && prompts.length === 2 && prompts[1].content[0].text.includes('读取共享文件夹里的 交接单.md'), JSON.stringify(prompts[1]?.content?.[0]?.text?.slice(0, 60)))
+// 4) 交接单的专用插件动作已移除：改为用户直接让 AI 用普通文件工具写/读
+check('bridge.handover action is removed', typeof bridge.handover === 'undefined')
 
 // 6) 读取当前对话记录：只包含这个对话自己的消息/对方注入，过滤旧版历史注入，显示交接单提示为系统备注
 const chat = await bridge.readSessionChat(room, 'sess-1', { max: 50 })

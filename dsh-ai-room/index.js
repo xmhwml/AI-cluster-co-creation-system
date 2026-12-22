@@ -124,12 +124,6 @@ export async function apply(ctx, rawConfig) {
     bridge.sendState(room)
     return room
   }
-  /** 让对话的 AI 生成交接单（总结进展写入共享文件夹），或让新对话的 AI 自己读取交接单。 */
-  const handover = async (room, action, sessionId) => {
-    const result = await bridge.handover(room, action, sessionId)
-    bridge.sendState(room)
-    return { room, ...result }
-  }
   const readSessionChat = (room, sessionId, options) => bridge.readSessionChat(room, sessionId, options)
   /** 在房间工作区里新建一个对话，并设为接收房间消息的主对话。 */
   const createRoomSession = async room => {
@@ -239,7 +233,6 @@ export async function apply(ctx, rawConfig) {
       return { room, ...result }
     },
     readMessages: (room, max, before) => hub.readChats(room, max, before),
-    handover,
     readSessionChat,
     createRoomSession,
     setPrimarySession,
@@ -502,7 +495,7 @@ export async function apply(ctx, rawConfig) {
         `Outputs from peer AIs also arrive as 【房间】 texts for your awareness only: react locally if needed, but do not expect the reply to reach the room. ` +
         `Files you create land in the shared folder. ` +
         `Each conversation keeps its own record: a new conversation does NOT auto-load earlier conversations. ` +
-        `When earlier context is needed, the user asks you to write a handover note into ${JSON.stringify(room.folder)}/交接单.md (room_manage handover), and the new conversation's AI reads that file itself (room_manage read_handover). ` +
+        `When earlier context is needed, the user simply asks you to write a handover note into the shared folder (for example ${JSON.stringify(room.folder)}/交接单.md) with your normal file tools, and asks a new conversation's AI to read that file with its normal file tools; there is no dedicated plugin action for this. ` +
         `Use room_peer_files to list or read a peer's allowed files.`
     },
   })

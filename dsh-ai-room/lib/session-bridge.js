@@ -22,9 +22,9 @@ function isContextNoise(text) {
   return CONTEXT_MARKERS.some(marker => head.includes(marker))
 }
 
-/** 共享工作区里的交接单文件名（AI 总结旧对话 → 新对话自己读取）。 */
+/** 共享工作区里常用的交接单文件名（仅用于兼容旧消息展示；生成/读取交给 AI 的普通文件工具）。 */
 export const HANDOVER_FILE = '交接单.md'
-/** 本地「让 AI 整理/读取交接单」的提示前缀（注入会话、不广播）。 */
+/** 旧版「让 AI 整理/读取交接单」提示的前缀（仅用于把历史消息显示成系统备注）。 */
 export const HANDOVER_MARK = '【灵犀交接】'
 
 /** 解析注入到会话里的对方房间消息，还原成聊天气泡。 */
@@ -343,39 +343,6 @@ export class SessionBridge {
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
       text: dedupeRepeatedText(m.text).slice(0, 600),
     }))
-  }
-
-  /**
-   * 让当前对话的 AI 生成交接单（把进展总结写入共享文件夹），或让新对话的 AI 自己读取它。
-   * 不会把旧记录整段注入新对话；新对话保持干净，按需由 AI 读取交接单。
-   */
-  async handover(room, action, sessionId) {
-    if (action !== 'generate' && action !== 'read') throw new Error('action 必须是 generate 或 read')
-    const target = sessionId || room.sessionId
-    if (!target) throw new Error('房间工作区里还没有对话：请先新建或打开一个对话')
-    const allowed = new Set(this.hub.roomSessionIds(room))
-    if (!allowed.has(target)) throw new Error('该对话不在房间工作区内')
-    const filePath = nodePath.join(room.folder, HANDOVER_FILE)
-    if (action === 'read' && !nodeFs.existsSync(filePath)) {
-      throw new Error(`共享文件夹里还没有 ${HANDOVER_FILE}：请先在旧对话里点「生成交接单」`)
-    }
-    const text = action === 'generate'
-      ? `${HANDOVER_MARK}请把当前对话的进展整理成一份交接单，写入共享文件夹里的 ${HANDOVER_FILE}（覆盖旧文件）。要求：中文 Markdown，简洁明了；包含「背景 / 已完成 / 当前状态与关键决定 / 待办 / 关键文件」几节；完成后只回复一句「已写入 ${HANDOVER_FILE}」，不要做其他事情。`
-      : `${HANDOVER_MARK}请读取共享文件夹里的 ${HANDOVER_FILE}，了解此前的进展并接着做；读完后用一两句话确认你已了解的内容和下一步计划。`
-    let map = this.bindings.get(room.id)
-    if (!map) { map = new Map(); this.bindings.set(room.id, map) }
-    if (!map.has(target)) this.followSession(room, target)
-    const binding = map.get(target)
-    if (binding) binding.fingerprints.add(sha1(text)) // 提示本身不广播到房间
-    const signal = binding?.abort.signal ?? AbortSignal.timeout(120000)
-    await this.ctx.sessionController.prompt({
-      requestId: 'air-handover-' + Date.now(),
-      sessionId: target,
-      mode: 'queue',
-      content: [{ type: 'text', text }],
-      clientTimeZone: 'Asia/Shanghai',
-    }, signal)
-    return { sessionId: target, action, file: HANDOVER_FILE }
   }
 
   /**

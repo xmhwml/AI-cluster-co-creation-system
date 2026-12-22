@@ -12,7 +12,6 @@ const actions = {
   setToggle: async (r, key, value) => { calls.push(['setToggle', key, value]); return { [key]: value } },
   bindSession: async (r, sid) => { calls.push(['bindSession', sid]); return r },
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
-  handover: async (r, action, sid) => { calls.push(['handover', action, sid]); return { sessionId: sid || r.id, action, file: '交接单.md', room: r } },
   readSessionChat: async (r, sid, opts) => { calls.push(['readSessionChat', sid, opts]); return { messages: [{ seq: 7, ts: 2, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'hello' }], hasMore: false, oldestSeq: 7, running: true } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
   deleteSession: async (r, sid) => { calls.push(['deleteSession', sid]); return r },
@@ -113,11 +112,7 @@ r = await call('POST', '/ai-room-ui/import-session', { roomId: 'KXANSWSAQ4', sou
 check('POST import-session calls importSession and returns count', r.status === 200 && r.json.ok && r.json.imported === 3 && r.json.targetSessionId === 'session-dst' && lastCall()[0] === 'importSession' && lastCall()[1] === 'session-src' && lastCall()[2] === 'session-dst', JSON.stringify(r.json))
 
   r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'generate', sessionId: 'session-1' })
-  check('POST handover generate calls handover', r.status === 200 && r.json.ok && r.json.file === '交接单.md' && lastCall()[0] === 'handover' && lastCall()[1] === 'generate' && lastCall()[2] === 'session-1', JSON.stringify(r.json))
-  r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'read' })
-  check('POST handover read calls handover', r.status === 200 && r.json.ok && lastCall()[0] === 'handover' && lastCall()[1] === 'read' && lastCall()[2] === undefined, JSON.stringify(r.json))
-  r = await call('POST', '/ai-room-ui/handover', { roomId: 'KXANSWSAQ4', action: 'bogus' })
-  check('POST handover invalid action is 400', r.status === 400, JSON.stringify(r.json))
+  check('POST handover route is removed (404)', r.status === 404, JSON.stringify(r.json))
 
   r = await call('POST', '/ai-room-ui/set-primary', { roomId: 'KXANSWSAQ4', sessionId: 'session-2' })
   check('POST set-primary calls setPrimarySession', r.status === 200 && r.json.ok && lastCall()[0] === 'setPrimarySession' && lastCall()[1] === 'session-2', JSON.stringify(lastCall()))

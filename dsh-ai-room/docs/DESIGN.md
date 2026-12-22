@@ -12,17 +12,17 @@
 |---|---|
 | `index.js` | 组装：读配置、建 hub/bridge/filesync/relay/dialer/server、注册工具与 UI 动作、定时器（配额采样、状态广播、工作区扫描、加入申请/历史重试）、一次性迁移（v3 清理实验房间、v4 强房号、孤儿工作区清理） |
 | `room-core.js` | `RoomHub`（全部房间登记、每房间 `Room` 元数据/成员/待审批/已批准/历史游标）；消息唯一入口 `ingest`（去重 + seq + room-log.jsonl + transcript.md）；`roomView`（供 UI/工具） |
-| `session-bridge.js` | 房间 ↔ 会话：`follow` 房间工作区每个会话 → 广播 user/assistant 消息；入站 chat → 注入主对话 `prompt`（带指纹防回环）；**防 AI 接龙**（对方 AI 输出→静默窗）；`handover`（生成/读取交接单）、`readSessionChat`（当前对话自己的记录）；**不再自动把房间历史注入新对话**；审批/踢人/历史控制消息处理（历史只同步到本地 room-log，不注入 AI） |
+| `session-bridge.js` | 房间 ↔ 会话：`follow` 房间工作区每个会话 → 广播 user/assistant 消息；入站 chat → 注入主对话 `prompt`（带指纹防回环）；**防 AI 接龙**（对方 AI 输出→静默窗）；`readSessionChat`（当前对话自己的记录）；**不再自动把房间历史注入新对话**；审批/踢人/历史控制消息处理（历史只同步到本地 room-log，不注入 AI） |
 | `crypto.js` | 密钥派生 `deriveRoomKey(id, password)` = **scrypt(N=16384)**；`passwordStrengthError` 强密码校验；`seal`/`open` AES-256-GCM 端到端；强密码生成 |
 | `util.js` | 小工具：`uid`、`strongRoomId`（10 位强房号）/`roomIdStrengthError`、`localMemberId`、`textOf`、配额错误识别等 |
 | `relay.js` | 公网中继：一条 MQTT 连接、每房间订阅 `airoom/<topic>/b`（广播）与自己 `/<memberId>`（定向）；定向 `peer-req`/`peer-resp`（对等文件）；控制消息与聊天统一加密信封 |
 | `mqtt.js` | 零依赖 MQTT 3.1.1（TCP）：**QoS 1** 发布（packetId、PUBACK、5 秒重传 dup、最多 3 次、断线挂起重连重发）、outbox、自动重连退避、心跳 |
-| `transport-server.js` | 复用 DSH webServer：`/ai-room/*`（`auth:'anonymous'`，房间密钥校验，SSE 下行 + POST 上传 + 文件拉取 + hello）与 `/ai-room-ui/*`（`auth:'required'`，GUI 登录态；state/sessions/create/join/leave/toggle/invite/bind/new-session/set-primary/delete-session/import-session/messages/session-chat/handover/approve/reject/kick） |
+| `transport-server.js` | 复用 DSH webServer：`/ai-room/*`（`auth:'anonymous'`，房间密钥校验，SSE 下行 + POST 上传 + 文件拉取 + hello）与 `/ai-room-ui/*`（`auth:'required'`，GUI 登录态；state/sessions/create/join/leave/toggle/invite/bind/new-session/set-primary/delete-session/import-session/messages/session-chat/approve/reject/kick） |
 | `transport-client.js` | `Dialer`：邀请串直连（SSE 订阅对端 + POST 发送），与中继互补 |
 | `file-sync.js` | 房间共享文件夹 `fs.watch` 同步（防抖、分块拉取、冲突留 `.conflict-<ts>`） |
-| `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/handover/read_handover）与 `room_peer_files` |
+| `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick）与 `room_peer_files` |
 | `peer-files.js` | 对等文件读取：仅限房间共享文件夹校验、结果落 `.from/`、审计消息 |
-| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）、`conversation.hero.frame`（房间会话的「对话」视图用原生风格聊天顶替默认消息流：只显示本对话的记录；其他视图保持原样）与 `conversation.session.header.actions`（在对话标题栏提供「生成/读取交接单」） |
+| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/审批/成员/开关/房间号行的复制房间信息与复制邀请串）、`conversation.hero.frame`（房间会话的「对话」视图用原生风格聊天顶替默认消息流：只显示本对话的记录；其他视图保持原样） |
 | `standalone/` | 零 DSH 依赖的运行时装机：`room-runtime.mjs`（复用 room-core/relay/file-sync）、`mcp-server.mjs`（15 个 MCP 工具，让其他 AI 软件也能当组员/房主）、`cli.mjs` |
 
 ## 数据与存储
@@ -42,7 +42,7 @@
 5. **审批/踢人/历史**：`join-request`（申请方每 5 秒重发直到被批准）→ 房主登记 pending → 界面/工具 `approve` / `reject` / `kick` → 控制消息广播（QoS1）→ 各方更新 `approved`/`kicked`/`members`
 6. **加入后的历史**：批准 → 成员发 `history-request`（最多重试 10 次）→ 房主回发最近 150 条 chat → 成员写入本地 room-log（仅作本地日志留存，**不在界面展示、不注入 AI 上下文**）
 7. **文件**：`fs.watch` → 广播 file 元数据 → 对端缺/旧则拉取分块（base64，≤512KB/块）
-8. **交接单**：旧对话里 `handover(generate)` → 提示当前会话 AI 把进展写成 `交接单.md`（提示带指纹不广播）；新对话里 `handover(read)` → 提示新对话 AI 读取 `交接单.md`；文件随共享文件夹同步
+8. **交接单**：没有专用插件动作；用户在对话里让 AI 用普通文件工具把进展写成共享文件夹里的 `交接单.md`（或让 AI 读取它），文件随共享文件夹同步
 
 ## 安全模型
 
