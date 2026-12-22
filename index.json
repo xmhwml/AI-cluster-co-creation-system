@@ -66,6 +66,17 @@
       },
       "versions": [
         {
+          "version": "1.5.0",
+          "publishTimestamp": 1797949444,
+          "source": {
+            "type": "npm",
+            "registry": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.5.0/npm/"
+          },
+          "engines": {
+            "dsh": "^0.3.0-rc.3"
+          }
+        },
+        {
           "version": "1.4.0",
           "publishTimestamp": 1797948178,
           "source": {
