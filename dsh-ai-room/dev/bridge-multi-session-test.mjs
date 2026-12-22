@@ -59,7 +59,7 @@ const hub = {
 const room = {
   id: 'room-test', folder: root, workspaceId: 'ws-test', sessionId: 's1', seq: 0, ring: [], historyBySession: {},
   ownerId: 'm-other', approvedMembers: new Set(['m-other']), approved: true, kicked: false, pendingMembers: new Map(),
-  members: new Map(), toggles: () => ({ fallback: false, allowPeerRead: false }),
+  members: new Map(), toggles: () => ({ wake: 'all', bearToken: 'all', allowPeerRead: 'none', readScope: 'workspace' }),
   setMemberState: () => true,
 }
 
@@ -81,7 +81,7 @@ await new Promise(r => setTimeout(r, 200))
 check('s2 AI reply broadcast to room', broadcasts.some(b => b.kind === 'chat' && b.text === '第二个对话 AI 的回复' && b.from?.kind === 'ai'))
 
 // 房间入站消息只注入主对话 s1
-await bridge.admitInbound(room, { id: 'in-1', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方消息' })
+await bridge.admitInbound(room, { id: 'in-1', kind: 'chat', wake: ['m-test'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方消息' })
 await new Promise(r => setTimeout(r, 100))
 check('room message prompts only primary s1', prompts.length === 1 && prompts[0].sessionId === 's1' && prompts[0].content[0].text.includes('对方消息'))
 
@@ -102,7 +102,7 @@ await bridge.admitInbound(room, { id: 'in-ai-1', kind: 'chat', from: { id: 'm-ot
 await new Promise(r => setTimeout(r, 100))
 check('peer AI output is queued, not prompted immediately', !prompts.some(p => p.content[0].text.includes('对方 AI 的输出')))
 
-await bridge.admitInbound(room, { id: 'in-user-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方的正式请求' })
+await bridge.admitInbound(room, { id: 'in-user-2', kind: 'chat', wake: ['m-test'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方的正式请求' })
 await new Promise(r => setTimeout(r, 100))
 const userInjectedText = prompts[prompts.length - 1].content[0].text
 check('next peer user prompt includes queued peer AI context', userInjectedText.includes('对方 AI 的输出') && userInjectedText.includes('对方的正式请求'), userInjectedText.slice(0, 160))

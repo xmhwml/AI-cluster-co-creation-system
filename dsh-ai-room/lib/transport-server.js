@@ -59,6 +59,24 @@ export class RouteServer {
         rooms: this.hub.listRooms().map(room => this.hub.roomView(room)),
       })
     }
+    // 输入框权限区用：当前会话所属房间 + 成员 + 本机权限选择。
+    if (req.method === 'GET' && route === '/ai-room-ui/session-room') {
+      const sessionId = String(url.searchParams.get('sessionId') || '')
+      const room = sessionId ? this.hub.roomOfSession(sessionId) : undefined
+      if (!room) return respondJson(res, 200, { ok: true, room: null })
+      return respondJson(res, 200, {
+        ok: true,
+        room: {
+          roomId: room.id,
+          name: room.name || '',
+          myMemberId: this.hub.memberId,
+          toggles: room.toggles(this.config),
+          members: [...room.members.values()].map(member => ({
+            id: member.id, name: member.name || '', kind: member.kind || '', side: member.side || '',
+          })),
+        },
+      })
+    }
     if (req.method === 'GET' && route === '/ai-room-ui/sessions') {
       const list = await this.ctx.sessionController.list({})
       // 只列仍挂在工作区里的「现有对话」；已归档/删除的会话不再出现（与左侧对话树一致）。
@@ -123,7 +141,7 @@ export class RouteServer {
       if (req.method === 'POST' && route === '/ai-room-ui/toggle') {
         const room = this.hub.getRoom(String(body.roomId || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })
-        const toggles = await this.actions.setToggle(room, String(body.key || ''), body.value === true)
+      const toggles = await this.actions.setToggle(room, String(body.key || ''), body.value)
         return respondJson(res, 200, { ok: true, toggles })
       }
       if (req.method === 'POST' && route === '/ai-room-ui/invite') {

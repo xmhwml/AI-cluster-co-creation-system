@@ -473,6 +473,157 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.lingxi-running-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; animation: lingxi-pulse 1.1s ease-in-out infinite; }',
     ].join('\n')
 
+    /** 权限选择器（输入框工具行 + 面板房间详情共用）样式：走 DSH 主题 token。 */
+    const PERM_CSS = `
+      .lx-perm-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .lx-perm-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; max-width: 240px; height: 28px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #555); font: inherit; font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+      .lx-perm-chip:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, .16)); color: var(--dsw-alias-label-primary, inherit); }
+      .lx-perm-chip:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
+      .lx-perm-chip-name { color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-perm-chip-val { color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; }
+      .lx-perm-chip-caret { flex-shrink: 0; width: 6px; height: 6px; margin-left: 1px; border-right: 1.5px solid var(--dsw-alias-label-tertiary, #666); border-bottom: 1.5px solid var(--dsw-alias-label-tertiary, #666); transform: rotate(45deg); }
+      .lx-perm-opt { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .06)); border-radius: 10px; background: transparent; color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+      .lx-perm-opt:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .06)); }
+      .lx-perm-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
+      .lx-perm-opt[aria-pressed="true"] { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 45%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 9%, transparent); }
+      .lx-perm-opt-desc { font-size: 11.5px; line-height: 1.5; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-perm-opt-mark { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--dsw-alias-state-business-primary, #4d6bfe); }
+      .lx-perm-group { margin: 4px 0 0; font-size: 11.5px; font-weight: 600; letter-spacing: .2px; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-modal { box-sizing: border-box; width: min(400px, calc(100vw - 32px)); max-width: none; max-height: min(86vh, 760px); margin: auto; padding: 0; border: 0; border-radius: var(--dsw-radius-panel, 16px); background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, #fff)); color: var(--dsw-alias-label-primary, inherit); font: inherit; box-shadow: var(--dsw-elevation-prominent, 0 16px 48px rgba(0, 0, 0, .28)); overflow: hidden; }
+      .lx-modal::backdrop { background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, .32)); backdrop-filter: var(--dsw-mask-blur, blur(4px)); }
+      .lx-modal[open] { animation: lx-modal-in .16s ease-out; }
+      .lx-modal:focus { outline: none; }
+      @keyframes lx-modal-in { from { opacity: 0; } to { opacity: 1; } }
+      .lx-modal-panel { display: flex; flex-direction: column; max-height: min(86vh, 760px); }
+      .lx-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 24px 12px; flex-shrink: 0; }
+      .lx-modal-title { margin: 0; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lx-modal-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--dsw-radius-sm, 8px); background: transparent; color: var(--dsw-alias-label-secondary, #555); cursor: pointer; transition: background .15s, color .15s; }
+      .lx-modal-close:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); color: var(--dsw-alias-label-primary, inherit); }
+      .lx-modal-close:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
+      .lx-modal-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 0 24px 22px; overflow-y: auto; }
+      .lx-modal-desc { margin: 0; font-size: 13px; line-height: 1.65; color: var(--dsw-alias-label-secondary, #555); }
+      @media (prefers-reduced-motion: reduce) { .lx-modal[open] { animation: none; } }
+      @media (max-width: 640px) { .lx-modal-head { padding: 16px 18px 10px; } .lx-modal-body { padding: 0 18px 18px; } }
+    `
+
+    const PERM_SPECS = {
+      wake: {
+        name: '唤醒对方AI',
+        desc: '发送消息时，唤醒哪些对方 AI 来处理这条消息（默认无：只同步显示，不唤醒对方 AI）。',
+      },
+      bearToken: {
+        name: '承担token',
+        desc: '允许哪些对方 AI 的命令唤醒本机 AI，由你承担这些调用的 token 消耗。',
+      },
+      allowPeerRead: {
+        name: '允许读文件',
+        desc: '允许哪些对方 AI 读取本机文件；可读取的范围由「可读取类型」决定。',
+      },
+      readScope: {
+        name: '可读取类型',
+        desc: '对方读取文件的范围：仅共享工作区（房间共享文件夹），或整台电脑的全部文件。',
+      },
+    }
+
+    function permValueLabel(key, value, members) {
+      if (key === 'readScope') return value === 'computer' ? '整台电脑' : '共享工作区'
+      if (value === 'others') return '其他人AI'
+      if (value === 'all') return '全选'
+      if (typeof value === 'string' && value.startsWith('member:')) {
+        const id = value.slice(7)
+        const found = (members || []).find(m => m.id === id)
+        return '某人AI（' + (found ? (found.name || '成员') : '未知成员') + '）'
+      }
+      return '无'
+    }
+
+    /** 四个权限选择器：chip 点击后弹小 dialog，选项与 DSH 原生权限选择同风格。 */
+    function PermControl({ roomId, toggles, members, selfId, busy, onSet, idPrefix }) {
+      const t = toggles && typeof toggles === 'object' ? toggles : {}
+      const peers = (members || []).filter(m => m && m.id && m.id !== selfId)
+      const dialogId = key => idPrefix + '-' + key
+      const choose = (key, value) => {
+        try { closeDialog(dialogId(key)) } catch { /* ignore */ }
+        if (busy) return
+        try { onSet(key, value) } catch { /* ignore */ }
+      }
+      const optionButton = (key, value, label, desc) => {
+        const active = (t[key] || (key === 'readScope' ? 'workspace' : 'none')) === value
+        return h('button', {
+          key: key + ':' + value, type: 'button', className: 'lx-perm-opt',
+          'aria-pressed': active, disabled: busy === true,
+          onClick: () => choose(key, value),
+        },
+          h('span', null,
+            h('span', null, label),
+            desc ? h('span', { className: 'lx-perm-opt-desc' }, ' ' + desc) : null),
+          active ? h('span', { className: 'lx-perm-opt-mark' }, '当前') : null)
+      }
+      const selectorBody = key => {
+        const spec = PERM_SPECS[key]
+        return [
+          h('p', { className: 'lx-modal-desc' }, spec.desc),
+          optionButton(key, 'none', '无', '谁都不选'),
+          h('div', { className: 'lx-perm-group' }, '某人AI'),
+          ...peers.map(m => optionButton(key, 'member:' + m.id, '某人AI（' + (m.name || m.id) + '）', m.kind === 'ai' ? 'AI' : '')),
+          optionButton(key, 'others', '其他人AI', '除本机外的全部成员'),
+          optionButton(key, 'all', '全选', '房间内全部成员'),
+        ]
+      }
+      const scopeBody = () => {
+        const spec = PERM_SPECS.readScope
+        return [
+          h('p', { className: 'lx-modal-desc' }, spec.desc),
+          optionButton('readScope', 'workspace', '共享工作区', '只能读取房间共享文件夹'),
+          optionButton('readScope', 'computer', '整台电脑', '可读取这台电脑上的全部文件'),
+        ]
+      }
+      return h('div', { className: 'lx-perm-row' },
+        h('style', null, PERM_CSS),
+        ...['wake', 'bearToken', 'allowPeerRead', 'readScope'].map(key => h('button', {
+          key, type: 'button', className: 'lx-perm-chip', 'aria-haspopup': 'dialog',
+          title: PERM_SPECS[key].name + '：' + permValueLabel(key, t[key], peers),
+          onClick: () => openDialog(dialogId(key)),
+        },
+          h('span', { className: 'lx-perm-chip-name' }, PERM_SPECS[key].name),
+          h('span', { className: 'lx-perm-chip-val' }, permValueLabel(key, t[key], peers)),
+          h('span', { className: 'lx-perm-chip-caret', 'aria-hidden': true }))),
+        ...['wake', 'bearToken', 'allowPeerRead'].map(key => modalNode(dialogId(key), PERM_SPECS[key].name, selectorBody(key))),
+        modalNode(dialogId('readScope'), PERM_SPECS.readScope.name, scopeBody()))
+    }
+
+    /** 输入框工具行里的灵犀权限选择：只在房间会话出现。 */
+    function ComposerPermissions({ sessionId }) {
+      const [room, setRoom] = React.useState(null)
+      const refresh = React.useCallback(() => {
+        if (!sessionId) { setRoom(null); return }
+        fetch(API + '/session-room?sessionId=' + encodeURIComponent(sessionId), { headers: { accept: 'application/json' } })
+          .then(r => r.json())
+          .then(v => { if (v && v.ok) setRoom(v.room || null) })
+          .catch(() => {})
+      }, [sessionId])
+      React.useEffect(() => {
+        setRoom(null)
+        refresh()
+        const timer = setInterval(refresh, 5000)
+        return () => clearInterval(timer)
+      }, [refresh])
+      if (!room || !room.roomId) return null
+      const onSet = (key, value) => {
+        api('/toggle', { roomId: room.roomId, key, value })
+          .then(v => { if (v && v.toggles) setRoom(prev => (prev ? { ...prev, toggles: v.toggles } : prev)) })
+          .catch(() => {})
+      }
+      return h(PermControl, {
+        roomId: room.roomId,
+        toggles: room.toggles || {},
+        members: room.members || [],
+        selfId: room.myMemberId || '',
+        onSet,
+        idPrefix: 'ai-room-cperm-' + room.roomId,
+      })
+    }
+
     function RoomFrame({ children }) {
       const rootRef = React.useRef(null)
       const [sessionId, setSessionId] = React.useState('')
@@ -602,8 +753,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h('div', { className: 'lx-member-line' },
             h('span', { className: 'lx-member-name' }, displayName + (member.side === 'local' ? '（本机）' : '')),
             isSelf ? h('span', { className: 'lx-chip lx-chip-accent' }, '我') : null,
-            member.fallback ? h('span', { className: 'lx-chip' }, '代答') : null,
-            member.allowPeerRead ? h('span', { className: 'lx-chip lx-chip-warn' }, '可读文件') : null),
+            member.bearToken && member.bearToken !== 'none' ? h('span', { className: 'lx-chip' }, '承担token') : null,
+            member.allowPeerRead && member.allowPeerRead !== 'none' ? h('span', { className: 'lx-chip lx-chip-warn' }, '可读文件') : null),
           h('div', { className: 'lx-member-sub' }, 'token ' + (member.quota || '未知'))),
         isOwner && !isSelf
           ? h('button', { className: 'lx-btn lx-btn-sm lx-btn-danger', disabled: busy, onClick: () => onKick(member.id) }, '移除')
@@ -617,7 +768,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
-      const localToggles = room.toggles && typeof room.toggles === 'object' ? room.toggles : (self || {})
+      const perms = room.toggles && typeof room.toggles === 'object' ? room.toggles : { wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' }
       const copyInvite = () => {
         api('/invite', { roomId: room.roomId }).then(v => navigator.clipboard.writeText(v.invite))
           .then(() => { setCopied('已复制邀请串'); setTimeout(() => setCopied(''), 2000) })
@@ -668,22 +819,16 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         h('div', { className: 'lx-subhead' }, '成员 · ' + room.members.length),
         h('div', { className: 'lx-members' },
           ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) }))),
-        h('div', { className: 'lx-subhead' }, '本机开关'),
+        h('div', { className: 'lx-subhead' }, '本机权限'),
         h('div', { className: 'lx-toggles' },
-          h(Toggle, {
-            label: '自动回复对方消息', checked: localToggles.autoReplyPeer === true,
-            hint: '开启：对方每条消息都会自动交给本机 AI 处理（消耗本机 token）；关闭：只同步显示，不自动唤醒本机 AI',
-            onChange: v => onToggle(room.roomId, 'autoReplyPeer', v),
-          }),
-          h(Toggle, {
-            label: '承担对方 token', checked: localToggles.fallback === true,
-            hint: '对方 token 不足时，由本机 AI 代答（需同时开启「自动回复对方消息」；消耗本机额度，回复标注【代答】）',
-            onChange: v => onToggle(room.roomId, 'fallback', v),
-          }),
-          h(Toggle, {
-            label: '允许对方 AI 读取电脑文件', checked: localToggles.allowPeerRead === true,
-            hint: '开启后对方 AI 只能列出/读取房间共享文件夹（共享工作区）里的文件；本机其他目录永远不可读',
-            onChange: v => onToggle(room.roomId, 'allowPeerRead', v),
+          h(PermControl, {
+            roomId: room.roomId,
+            toggles: perms,
+            members: room.members || [],
+            selfId: memberId,
+            busy,
+            onSet: (key, value) => onToggle(room.roomId, key, value),
+            idPrefix: 'ai-room-pperm-' + room.roomId,
           })))
     }
 
@@ -913,6 +1058,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
           name: 'conversation.hero.frame', id: 'ai-room-chat-frame', order: 1000,
         }, RoomFrame))
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left', id: 'ai-room-permissions', order: 100,
+        }, ComposerPermissions))
       },
     }
   },

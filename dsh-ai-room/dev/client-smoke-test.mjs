@@ -101,7 +101,7 @@ const check = (label, cond, detail) => {
 }
 
 // 1) apply 注册槽位
-check('apply registers main + sidebar + conversation frame slots (no header actions)', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.hero.frame'] === 'function' && typeof registered['conversation.session.header.actions'] === 'undefined', Object.keys(registered).join(','))
+check('apply registers main + sidebar + conversation frame + composer permission slots (no header actions)', typeof registered.main === 'function' && typeof registered['sidebar.panellist'] === 'function' && typeof registered['conversation.hero.frame'] === 'function' && typeof registered['conversation.input.left'] === 'function' && typeof registered['conversation.session.header.actions'] === 'undefined', Object.keys(registered).join(','))
 
 // 2) 无房间时渲染
 try {
@@ -123,8 +123,9 @@ const fakeState = {
       localSessionId: 'session-a', workspaceId: 'ws-1', sessions: ['session-a', 'session-b'],
       quotaOk: true, relay: true, isOwner: true, ownerId: 'm-me', approved: true, kicked: false,
       pending: [{ id: 'm-peer', name: 'PeerName', machine: 'mock-machine' }],
+      toggles: { wake: 'all', bearToken: 'member:m-peer', allowPeerRead: 'others', readScope: 'computer' },
       peers: [], members: [
-        { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', fallback: false, allowPeerRead: true },
+        { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', bearToken: 'all', allowPeerRead: 'all' },
         { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
       ],
     },
@@ -149,7 +150,7 @@ try {
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 in the header row', text.includes('复制房间信息') && text.includes('复制邀请串') && text.indexOf('复制房间信息') < text.indexOf('共享文件夹：'), text.slice(0, 500))
-  check('RoomCard exposes the auto-reply token switch', text.includes('自动回复对方消息') && text.includes('关闭：只同步显示，不自动唤醒本机 AI'), text.slice(0, 400))
+  check('RoomCard exposes the four permission selectors', text.includes('唤醒对方AI') && text.includes('承担token') && text.includes('允许读文件') && text.includes('可读取类型') && text.includes('全选') && text.includes('某人AI（PeerName）') && text.includes('其他人AI') && text.includes('整台电脑'), text.slice(0, 600))
   check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
   const tree = renderPanelTree([fakeState])
@@ -163,6 +164,27 @@ try {
   check('action cards and room rows are compact clickable rows', actionRows.length === 2 && nickRows.length === 1 && roomRows.length === 3 && roomRows.every(r => { const t = nodeText(r); return /房间\s+[A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify({ actions: actionRows.length, nicks: nickRows.length, rooms: roomRows.map(r => nodeText(r)) }))
   check('nickname row is above the room list', text.indexOf('我的昵称') > -1 && text.indexOf('我的房间') > -1 && text.indexOf('我的昵称') < text.indexOf('我的房间'), text.slice(0, 260))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
+
+// 3b) 输入框权限选择器：房间会话渲染四个 chip + 选项；无房间会话返回 null
+try {
+  const composer = registered['conversation.input.left']
+  const composerRoom = {
+    roomId: 'KXANSWSAQ4', name: '', myMemberId: 'm-me',
+    toggles: { wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
+    members: [
+      { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' },
+      { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
+    ],
+  }
+  beginHooks([composerRoom])
+  texts = []
+  walk(composer({ sessionId: 'session-a' }))
+  const permText = texts.join(' ')
+  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('可读取类型') && permText.includes('无') && permText.includes('共享工作区') && permText.includes('全选') && permText.includes('某人AI（PeerName）'), permText.slice(0, 600))
+  beginHooks([null])
+  const none = composer({ sessionId: 'session-x' })
+  check('composer permission selectors render nothing outside rooms', none === null, String(none))
+} catch (error) { check('composer permission selectors render', false, error.stack || String(error)) }
 
 // 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
 try {

@@ -7,6 +7,7 @@ import { FileSync } from '../lib/file-sync.js'
 import { deriveRoomKey, passwordStrengthError } from '../lib/crypto.js'
 import { roomIdStrengthError } from '../lib/util.js'
 import { applyPeerResponse, handlePeerRequest } from '../lib/peer-files.js'
+import { selectorTargetIds } from '../lib/permissions.js'
 
 function shimLogger() {
   const line = (level, ...args) => {
@@ -30,7 +31,10 @@ export function createRuntime(options = {}) {
   const home = process.env.USERPROFILE || process.env.HOME || '.'
   const config = {
     roomsRoot: options.root || nodePath.join(home, 'ai-rooms-mcp'),
-    fallbackForPeer: false,
+    wakeForPeer: 'none',
+    bearTokenForPeer: 'none',
+    allowPeerReadForPeer: 'none',
+    peerReadScope: 'workspace',
     maxFileMB: options.maxFileMB || 64,
     chunkKB: 512,
     relayHost: options.relayHost || 'broker.emqx.io',
@@ -157,7 +161,7 @@ export function createRuntime(options = {}) {
     onMemberState: () => {},
     onPeerRequest: async (room, fromMemberId, inner, reply) => {
       if (!isAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
-      const res = handlePeerRequest(room, config, hub.memberId, inner.req)
+      const res = handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId)
       reply(res)
     },
   }
@@ -253,6 +257,7 @@ export function createRuntime(options = {}) {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
       const toggles = room.setToggle(key, value, config, hub.memberId)
+      hub.save()
       sendState(room)
       return toggles
     },
@@ -262,11 +267,13 @@ export function createRuntime(options = {}) {
       if (!room) throw new Error('房间不存在')
       if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发言')
       if (room.kicked) throw new Error('已被房主移出房间')
+      const wake = kind === 'chat' ? selectorTargetIds(room.toggles(config).wake, room.members.values(), hub.memberId) : []
       return hub.broadcast(room, {
         id: 'mcp-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(),
         ts: Date.now(),
         from: { id: hub.memberId, name: senderName || runtime.displayName, kind: 'user', side: 'local' },
         kind, text,
+        ...(wake.length ? { wake } : {}),
       }, sendRemote)
     },
     /** 取某房间 seq 之后的消息（含 chat/file/system），最多 200 条。 */

@@ -23,22 +23,32 @@ const doubleEvent = {
 check('assistantTextOf does not duplicate message+stream', assistantTextOf(doubleEvent) === '你好，我是回复', assistantTextOf(doubleEvent))
 check('assistantTextOf falls back to plain payload', assistantTextOf([{ type: 'text', text: '旧结构' }]) === '旧结构')
 
-// 2) 对等文件读取：即使配置了 peerReadRoots 也只能读房间共享文件夹
+// 2) 对等文件读取：按「允许读文件」选择器授权；默认仅共享工作区，可选整台电脑
 const root = nodePath.join(nodeOs.tmpdir(), 'air-fix-test-' + Date.now())
 const roomFolder = nodePath.join(root, 'room')
 const outside = nodePath.join(root, 'outside.txt')
 nodeFs.mkdirSync(nodePath.join(roomFolder, 'sub'), { recursive: true })
 nodeFs.writeFileSync(nodePath.join(roomFolder, 'sub', 'a.txt'), 'inside')
 nodeFs.writeFileSync(outside, 'secret')
-const room = { folder: roomFolder, toggles: () => ({ allowPeerRead: true }) }
+const room = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'member:m-peer', readScope: 'workspace' }) }
 const config = { peerReadRoots: [root] }
-const list = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' })
+const list = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-peer')
 check('peer root listing is only the shared folder', list.ok && list.roots.length === 1 && nodePath.resolve(list.roots[0]) === nodePath.resolve(roomFolder), JSON.stringify(list.roots))
 check('peer can read inside shared folder', resolveAllowed(room, config, 'sub/a.txt') === nodePath.join(roomFolder, 'sub', 'a.txt'))
 check('peer cannot resolve parent escape', resolveAllowed(room, config, '../outside.txt') === undefined)
 check('peer cannot resolve configured extra root', resolveAllowed(room, config, outside) === undefined)
-const denied = handlePeerRequest(room, config, 'm-me', { mode: 'read', path: '../outside.txt' })
+const denied = handlePeerRequest(room, config, 'm-me', { mode: 'read', path: '../outside.txt' }, 'm-peer')
 check('peer request outside shared folder denied', denied.ok === false, JSON.stringify(denied))
+const stranger = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-stranger')
+check('peer not selected by allowPeerRead is denied', stranger.ok === false, JSON.stringify(stranger))
+const rejectedPeer = handlePeerRequest(room, config, 'm-me', { mode: 'list', path: '' }, 'm-other')
+check('member selector only allows the chosen peer', rejectedPeer.ok === false, JSON.stringify(rejectedPeer))
+const computerRoom = { folder: roomFolder, toggles: () => ({ allowPeerRead: 'all', readScope: 'computer' }) }
+check('computer scope resolves absolute paths outside shared folder', resolveAllowed(computerRoom, config, outside, { scope: 'computer' }) === nodePath.resolve(outside))
+const outsideRead = handlePeerRequest(computerRoom, config, 'm-me', { mode: 'read', path: outside }, 'm-peer')
+check('computer scope allows reading any file on the machine', outsideRead.ok === true && Buffer.from(outsideRead.dataBase64, 'base64').toString('utf8') === 'secret', JSON.stringify({ ok: outsideRead.ok, error: outsideRead.error }))
+const rootsList = handlePeerRequest(computerRoom, config, 'm-me', { mode: 'list', path: '' }, 'm-peer')
+check('computer scope lists computer roots', rootsList.ok === true && Array.isArray(rootsList.roots) && rootsList.roots.length >= 1, JSON.stringify(rootsList))
 
 // 3) 额度用尽：暂停注入；收到成功回复后恢复并补注入
 const streams = new Map()
@@ -46,7 +56,7 @@ const prompts = []
 const room2 = {
   id: 'room-q', folder: roomFolder, workspaceId: 'ws-q', sessionId: 's1', seq: 0, ring: [], historyBySession: {},
   ownerId: 'm-other', approvedMembers: new Set(['m-other']), approved: true, kicked: false, pendingMembers: new Map(),
-  members: new Map(), toggles: () => ({ fallback: false, allowPeerRead: false }), setMemberState: () => true,
+  members: new Map(), toggles: () => ({ wake: 'all', bearToken: 'all', allowPeerRead: 'none', readScope: 'workspace' }), setMemberState: () => true,
 }
 const ctx = {
   logger: () => ({ info: () => {}, warn: () => {}, error: () => {} }),
@@ -92,7 +102,7 @@ streams.get('s1').emit(qu)
 await new Promise(r => setTimeout(r, 80))
 check('quota error detected -> localQuotaOk false + quota broadcast', room2.localQuotaOk === false && broadcasts.some(b => b.kind === 'quota' && b.ok === false))
 const before = prompts.length
-await bridge.admitInbound(room2, { id: 'q-in-1', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '额度用尽时的房间消息' })
+await bridge.admitInbound(room2, { id: 'q-in-1', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '额度用尽时的房间消息' })
 await new Promise(r => setTimeout(r, 80))
 check('room message is NOT prompted while quota exhausted', prompts.length === before && Array.isArray(room2._deferredPrompts) && room2._deferredPrompts.length === 1)
 streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '恢复后的本地回复' }] }, stream: [{ chunk: { type: 'text', text: '恢复后的本地回复' } }] } } })
@@ -100,18 +110,47 @@ await new Promise(r => setTimeout(r, 150))
 check('successful assistant message restores quota and flushes deferred prompt', room2.localQuotaOk === true && prompts.length === before + 1 && prompts[prompts.length - 1].content[0].text.includes('额度用尽时的房间消息'))
 check('assistant reply broadcast exactly once (not duplicated)', broadcasts.filter(b => b.from?.kind === 'ai' && b.text === '恢复后的本地回复').length === 1)
 
-// 3b) 自动回复默认关闭；关闭时对方消息只同步不唤醒本机 AI
+// 3b) 命令唤醒：无 wake 不唤醒；bearToken 未选中发送者不唤醒；选中后才注入；对方 AI 输出只缓存上下文
 const toggleRoom = new Room('room-toggles', 'k', roomFolder, {})
-check('autoReplyPeer defaults off; config can opt in', toggleRoom.toggles({ fallbackForPeer: false, autoReplyForPeer: false }).autoReplyPeer === false && toggleRoom.toggles({ autoReplyForPeer: true }).autoReplyPeer === true)
-room2.toggles = () => ({ fallback: false, allowPeerRead: false, autoReplyPeer: false })
+check('wake/bearToken default to none; config selects all', toggleRoom.toggles({}).wake === 'none' && toggleRoom.toggles({}).bearToken === 'none' && toggleRoom.toggles({ wakeForPeer: 'all', bearTokenForPeer: 'all' }).wake === 'all' && toggleRoom.toggles({ wakeForPeer: 'all', bearTokenForPeer: 'all' }).bearToken === 'all')
+const migrated = new Room('room-migrate', 'k', roomFolder, { localToggles: { allowPeerRead: true, fallback: true, autoReplyPeer: true } })
+check('old boolean switches migrate to selectors', migrated.toggles({}).allowPeerRead === 'all' && migrated.toggles({}).bearToken === 'all' && migrated.toggles({}).wake === 'all', JSON.stringify(migrated.toggles({})))
+room2.toggles = () => ({ wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' })
 const beforeNoAuto = prompts.length
-await bridge.admitInbound(room2, { id: 'q-in-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '关闭自动回复时的房间消息' })
+await bridge.admitInbound(room2, { id: 'q-in-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '没有唤醒请求的消息' })
 await new Promise(r => setTimeout(r, 60))
-check('autoReplyPeer=false does not prompt the local AI', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
-room2.toggles = () => ({ fallback: false, allowPeerRead: false, autoReplyPeer: true })
-await bridge.admitInbound(room2, { id: 'q-in-3', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '开启自动回复时的房间消息' })
+check('message without wake does not prompt the local AI', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
+await bridge.admitInbound(room2, { id: 'q-in-3', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '唤醒但未承担token的消息' })
+await new Promise(r => setTimeout(r, 60))
+check('wake request is ignored when bearToken does not select the sender', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
+room2.toggles = () => ({ wake: 'all', bearToken: 'all', allowPeerRead: 'none', readScope: 'workspace' })
+await bridge.admitInbound(room2, { id: 'q-in-4', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '被唤醒且承担token的消息' })
 await new Promise(r => setTimeout(r, 80))
-check('autoReplyPeer=true prompts the local AI again', prompts.length === beforeNoAuto + 1 && prompts[prompts.length - 1].content[0].text.includes('开启自动回复时的房间消息'), JSON.stringify(prompts.slice(-1)))
+check('wake + bearToken allows prompts the local AI', prompts.length === beforeNoAuto + 1 && prompts[prompts.length - 1].content[0].text.includes('被唤醒且承担token的消息'), JSON.stringify(prompts.slice(-1)))
+await bridge.admitInbound(room2, { id: 'q-in-5', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'ai', side: 'remote' }, text: '对方 AI 的回答' })
+await new Promise(r => setTimeout(r, 60))
+check('peer AI output is cached as context, not prompted', prompts.length === beforeNoAuto + 1 && Array.isArray(room2._peerAiContext) && room2._peerAiContext.some(x => x.includes('对方 AI 的回答')), JSON.stringify(room2._peerAiContext))
+room2._deferredPrompts = []
+room2.toggles = () => ({ wake: 'all', bearToken: 'member:m-other', allowPeerRead: 'none', readScope: 'workspace' })
+await bridge.admitInbound(room2, { id: 'q-in-6', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '带上下文的唤醒消息' })
+await new Promise(r => setTimeout(r, 80))
+check('member selector for bearToken wakes the local AI and carries peer AI context', prompts.length === beforeNoAuto + 2 && prompts[prompts.length - 1].content[0].text.includes('对方 AI 的回答') && prompts[prompts.length - 1].content[0].text.includes('带上下文的唤醒消息'), JSON.stringify(prompts.slice(-1)))
+
+// 3c) 唤醒目标解析
+const wakeRoom = new Room('room-wake', 'k', roomFolder, {})
+wakeRoom.members.set('m-me', { id: 'm-me', name: '我', side: 'local' })
+wakeRoom.members.set('m-a', { id: 'm-a', name: 'A', side: 'remote' })
+wakeRoom.members.set('m-b', { id: 'm-b', name: 'B', side: 'remote' })
+const wakeHub = { memberId: 'm-me' }
+const wakeBridge = new SessionBridge({ logger: () => ({ info() {}, warn() {}, error() {} }) }, wakeHub, {}, () => {})
+wakeRoom.localToggles = { wake: 'none' }
+check('wake=none resolves to no targets', wakeBridge.wakeTargets(wakeRoom).length === 0)
+wakeRoom.localToggles = { wake: 'others' }
+check('wake=others resolves to all peers', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
+wakeRoom.localToggles = { wake: 'all' }
+check('wake=all resolves to all peers', JSON.stringify(wakeBridge.wakeTargets(wakeRoom).sort()) === JSON.stringify(['m-a', 'm-b']))
+wakeRoom.localToggles = { wake: 'member:m-b' }
+check('wake=member resolves to that one peer', JSON.stringify(wakeBridge.wakeTargets(wakeRoom)) === JSON.stringify(['m-b']))
 
 const imported = await bridge.importConversation(room2, 's-src', 's1')
 const importText = prompts[prompts.length - 1].content[0].text
@@ -141,7 +180,7 @@ const ctx2 = {
 const emptyRoom = {
   id: 'room-empty', folder: roomFolder, workspaceId: 'ws-empty', sessionId: 's-external', seq: 0, ring: [], historyBySession: {},
   ownerId: 'm-other', approvedMembers: new Set(['m-other']), approved: true, kicked: false, pendingMembers: new Map(),
-  members: new Map(), toggles: () => ({ fallback: false, allowPeerRead: false }), setMemberState: () => true,
+  members: new Map(), toggles: () => ({ wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' }), setMemberState: () => true,
 }
 const hub2 = {
   memberId: 'm-me', machine: 'box', memberName: '我', selfQuota: '10 CNY',

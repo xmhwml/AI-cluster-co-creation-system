@@ -11,8 +11,8 @@ const PARAMETERS = {
     sessionId: { type: 'string', description: '本机会话 id（bind/set_primary）。' },
     memberId: { type: 'string', description: '成员 id（approve/reject/kick）。' },
     password: { type: 'string', description: '房间密码（可选）。' },
-    toggleKey: { type: 'string', enum: ['fallback', 'allowPeerRead', 'autoReplyPeer'], description: 'fallback 代答；allowPeerRead 允许读共享文件夹；autoReplyPeer 自动回复对方消息。' },
-    toggleValue: { type: 'boolean', description: '开=true。' },
+    toggleKey: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'], description: 'wake 唤醒对方AI；bearToken 承担token；allowPeerRead 允许读文件；readScope 可读取类型。' },
+    toggleValue: { type: 'string', description: '权限选择：none 无 / others 其他人AI / all 全选 / member:<成员id> 某人AI；readScope：workspace 共享工作区 / computer 整台电脑。' },
     invite: { type: 'string', description: '邀请串 airoom://房间号@地址|密钥。' },
     origin: { type: 'string', description: '对方 GUI 地址（直连）。' },
     key: { type: 'string', description: '邀请串密钥。' },
@@ -134,9 +134,10 @@ export function roomManageTool(deps) {
         } else if (action === 'toggle') {
           const room = hub.getRoom(String(args.roomId || ''))
           if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
-          else if (!['fallback', 'allowPeerRead', 'autoReplyPeer'].includes(args.toggleKey)) result = { ok: false, error: 'toggleKey 必须是 fallback、allowPeerRead 或 autoReplyPeer' }
+          else if (!['wake', 'bearToken', 'allowPeerRead', 'readScope', 'fallback', 'autoReplyPeer'].includes(args.toggleKey)) result = { ok: false, error: 'toggleKey 必须是 wake、bearToken、allowPeerRead 或 readScope' }
           else {
-            const toggles = room.setToggle(args.toggleKey, args.toggleValue === true, config, hub.memberId)
+            const toggles = room.setToggle(args.toggleKey, args.toggleValue, config, hub.memberId)
+            hub.save()
             bridge.sendState(room)
             result = { ok: true, toggles }
           }
@@ -158,7 +159,7 @@ export function peerFilesTool(deps) {
   const { hub, relay, config, machine } = deps
   return {
     name: 'room_peer_files',
-    description: '读取房间内对方电脑上允许共享的文件（对方需开启《允许对方AI读取电脑文件》）；list=列表，read=取回文件到本机 .from/。用户说"看看对方电脑上的…"时使用。',
+    description: '读取房间内对方允许你读取的文件（对方「允许读文件」选中你）；对方选了「整台电脑」时可读全部文件，否则仅共享工作区。list=列表，read=取回文件到本机 .from/。用户说"看看对方电脑上的…"时使用。',
     parameters: PEER_PARAMETERS,
     output: { schema: OUTPUT_SCHEMA, render: textRender },
     timeoutMs: 60000,

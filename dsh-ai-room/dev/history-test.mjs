@@ -40,7 +40,7 @@ const ctx = {
 const makeRoom = (id, ownerId) => ({
   id, folder: root, ring: [], sessionId: 'sess-1', historyBySession: {}, seq: 3,
   ownerId, approved: true, kicked: false, approvedMembers: new Set([ownerId, 'me', 'peer-1']), pendingMembers: new Map(),
-  members: new Map([['peer-1', { id: 'peer-1', name: '组员' }]]), setMemberState: () => true, toggles: () => ({ fallback: false, allowPeerRead: false }),
+  members: new Map([['peer-1', { id: 'peer-1', name: '组员' }]]), setMemberState: () => true, toggles: () => ({ wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' }),
 })
 const room = makeRoom('666666', 'owner-1')
 const hub = {

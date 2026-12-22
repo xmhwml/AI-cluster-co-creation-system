@@ -26,7 +26,7 @@ const toolDefs = [
   { name: 'room_files_read', description: '读取房间共享文件夹（本机副本）里的一个文本文件（≤256KB）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
   { name: 'room_peer_list', description: '请对方列出其允许读取的目录（对方需开启《允许对方AI读取电脑文件》）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
   { name: 'room_peer_read', description: '读取对方电脑上允许范围内的一个文件（结果自动落到本机房间文件夹 .from/ 下）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true }, peer: { type: 'string' } }, required: ['path'] } },
-  { name: 'room_toggle', description: '切换本机开关：fallback（对方额度不足时本机代答）/ allowPeerRead（允许对方 AI 读取本机文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['fallback', 'allowPeerRead'] }, value: { type: 'boolean' } }, required: ['key', 'value'] } },
+  { name: 'room_toggle', description: '设置本机权限选择：wake（唤醒对方AI）/ bearToken（承担token，谁可以唤醒本机 AI）/ allowPeerRead（允许谁读取本机文件）/ readScope（workspace 共享工作区 / computer 整台电脑）。值：none / others / all / member:<成员id>。', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'] }, value: { type: 'string' } }, required: ['key', 'value'] } },
   { name: 'room_approve', description: '（房主）同意某个加入申请；先用 room_status 查看 pending 里的申请者 id', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, member_id: { type: 'string', description: '待审批申请者的 id' } }, required: ['member_id'] } },
   { name: 'room_reject', description: '（房主）拒绝某个加入申请', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
   { name: 'room_kick', description: '（房主）把一个已加入的成员移出房间；被移除者的后续消息会被丢弃', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
@@ -102,7 +102,7 @@ async function callTool(name, args = {}) {
       return textResult(note + '\n用 room_files_list / room_files_read 读取 .from/ 下的内容。')
     }
     case 'room_toggle': {
-      const toggles = runtime.toggle(args.room_id, args.key, args.value === true)
+      const toggles = runtime.toggle(args.room_id, args.key, args.value)
       return textResult(`已更新：${JSON.stringify(toggles)}`)
     }
     case 'room_approve': {

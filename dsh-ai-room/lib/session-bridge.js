@@ -5,6 +5,7 @@
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+import { selectorAllows } from './permissions.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -207,7 +208,13 @@ export class SessionBridge {
           if (text.startsWith('【房间')) continue
           // 本机用户自己说话：恢复正常广播。
           binding.suppressUntil = 0
- const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv }, kind: 'chat', text })
+          // 命令唤醒：按本机「唤醒对方AI」选择器，把唤醒目标成员带在消息上。
+          const wake = this.wakeTargets(room)
+          const stored = this.sendOutbound(room, {
+            from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv },
+            kind: 'chat', text,
+            ...(wake.length ? { wake } : {}),
+          })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (event.type === 'assistant/message') {
           const text = assistantTextOf(event.data)
@@ -462,9 +469,15 @@ export class SessionBridge {
       if (!stored) return
       // 系统备注（请求回执等）只进记录/面板聊天，不注入 AI，避免无谓的回合与报错。
       if (stored.from?.kind === 'system') return
-      // 省 token：默认不自动唤醒本机 AI；对方消息仍进房间日志与界面，需要时在房间详情里打开开关。
-      const autoReply = room.toggles?.(this.config)?.autoReplyPeer !== false
-      if (!autoReply) {
+      // 对方 AI 的输出：只缓存为上下文，不唤醒本机 AI。
+      if (stored.from?.kind === 'ai') {
+        this.rememberPeerAi(room, stored)
+        return
+      }
+      // 命令唤醒：消息的 wake 列表包含本机、且本机「承担token」选中发送者时，才注入本机 AI。
+      const woken = Array.isArray(msg.wake) && msg.wake.includes(this.hub.memberId)
+      const perm = room.toggles?.(this.config) || {}
+      if (!woken || !selectorAllows(perm.bearToken, senderId, this.hub.memberId)) {
         this.noteDelivered(room, room.sessionId, stored.seq)
         return
       }
@@ -486,17 +499,38 @@ export class SessionBridge {
     }
     if (msg.kind === 'quota') {
       room.remoteQuotaOk = msg.ok !== false
-      if (msg.ok === false && this.config.fallbackForPeer && room.toggles?.(this.config)?.autoReplyPeer !== false) {
-        this.systemNote(room, '对方端额度不足。开启代答：此后对方用户的消息由本机 AI 直接处理，回复开头请标注【代答】。')
-      }
     }
     if (msg.kind === 'file' && Array.isArray(msg.files)) this.onFiles?.(room, msg)
   }
 
+  /** 本机「唤醒对方AI」选择器 → 本条消息要唤醒的成员 id 列表（不含本机）。 */
+  wakeTargets(room) {
+    const sel = room.toggles?.(this.config)?.wake
+    if (!sel || sel === 'none') return []
+    const ids = []
+    for (const member of room.members.values()) {
+      if (member && member.id && member.id !== this.hub.memberId) ids.push(member.id)
+    }
+    if (sel === 'all' || sel === 'others') return ids
+    if (sel.startsWith('member:')) { const id = sel.slice(7); return ids.includes(id) ? [id] : [] }
+    return []
+  }
+
+  /** 缓存对方 AI 的输出，等本机 AI 下一次被唤醒时一起带入（不单独唤醒）。 */
+  rememberPeerAi(room, stored) {
+    const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
+    if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
+    room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, PEER_AI_CONTEXT_CHARS)}`)
+    if (room._peerAiContext.length > PEER_AI_CONTEXT_MAX) room._peerAiContext.shift()
+    this.noteDelivered(room, room.sessionId, stored.seq)
+  }
+
   /** Inject one inbound chat message into the room's primary Session as a prompt. */
   async promptRoom(room, stored) {
-    // 省 token：关闭自动回复时，连额度恢复后的补注入也不做（消息仍在房间聊天里）。
-    if (room.toggles?.(this.config)?.autoReplyPeer === false) {
+    if (stored.from?.kind === 'ai') { this.rememberPeerAi(room, stored); return }
+    // 承担token 门控：只处理本机「承担token」选中的对方用户消息（改权限后也立即生效）。
+    const perm = room.toggles?.(this.config) || {}
+    if (!selectorAllows(perm.bearToken, stored.from?.id, this.hub.memberId)) {
       this.noteDelivered(room, room.sessionId, stored.seq)
       return
     }
@@ -509,15 +543,6 @@ export class SessionBridge {
       return
     }
     const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
-    // 对方 AI 的输出先暂存为上下文，不单独注入（不在 DSH 对话里显示为右侧用户气泡）；
-    // 等对方下一条用户消息到来时一并带入，本机 AI 仍能看到对方的 AI 说了什么。
-    if (stored.from?.kind === 'ai') {
-      if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
-      room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, PEER_AI_CONTEXT_CHARS)}`)
-      if (room._peerAiContext.length > PEER_AI_CONTEXT_MAX) room._peerAiContext.shift()
-      this.noteDelivered(room, room.sessionId, stored.seq)
-      return
-    }
     const queued = Array.isArray(room._peerAiContext) && room._peerAiContext.length
       ? `【房间 ${room.id}】此前对方 AI 的输出（仅供了解上下文）：\n${room._peerAiContext.join('\n---\n')}\n\n`
       : ''

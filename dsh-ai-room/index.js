@@ -16,6 +16,7 @@ import { Dialer } from './lib/transport-client.js'
 import { Relay } from './lib/relay.js'
 import { roomManageTool, peerFilesTool } from './lib/tools.js'
 import { RoomToolScope } from './lib/room-tools-scope.js'
+import { normalizeReadScope, normalizeSelector } from './lib/permissions.js'
 import { deriveRoomKey, passwordStrengthError, generateStrongPassword } from './lib/crypto.js'
 import { path as nodePath, uid, strongRoomId, roomIdStrengthError } from './lib/util.js'
 
@@ -31,14 +32,17 @@ function normalizeConfig(raw) {
     roomsRoot: typeof c.roomsRoot === 'string' && c.roomsRoot.trim() !== ''
       ? c.roomsRoot.trim()
       : nodePath.join(process.env.USERPROFILE || process.env.HOME || '.', 'ai-rooms'),
-    fallbackForPeer: c.fallbackForPeer === true,
+    // 旧配置 fallbackForPeer / autoReplyForPeer 迁移为选择器（true → 全选，false → 无）。
+    wakeForPeer: normalizeSelector(c.wakeForPeer ?? (c.autoReplyForPeer === true ? 'all' : 'none')),
+    bearTokenForPeer: normalizeSelector(c.bearTokenForPeer ?? (c.fallbackForPeer === true ? 'all' : 'none')),
+    allowPeerReadForPeer: normalizeSelector(c.allowPeerReadForPeer ?? 'none'),
+    peerReadScope: normalizeReadScope(c.peerReadScope ?? 'workspace'),
     maxFileMB: num(c.maxFileMB, 64),
     chunkKB: num(c.chunkKB, 512),
     defaultPeers: Array.isArray(c.defaultPeers) ? c.defaultPeers.filter(p => p && typeof p.origin === 'string' && typeof p.roomId === 'string') : [],
     relayHost: typeof c.relayHost === 'string' && c.relayHost.trim() !== '' ? c.relayHost.trim() : 'broker.emqx.io',
     relayPort: num(c.relayPort, 1883),
     relayDisabled: c.relayDisabled === true,
-    autoReplyForPeer: c.autoReplyForPeer === true,
     exposeRoomToolsEverywhere: c.exposeRoomToolsEverywhere === true,
     peerReadRoots: strArr(c.peerReadRoots),
   }
@@ -296,6 +300,7 @@ export async function apply(ctx, rawConfig) {
     },
     setToggle: (room, key, value) => {
       const toggles = room.setToggle(key, value, config, hub.memberId)
+      hub.save()
       bridge.sendState(room)
       return toggles
     },
@@ -307,10 +312,11 @@ export async function apply(ctx, rawConfig) {
     onMemberState: () => {},
     onPeerRequest: async (room, fromMemberId, inner, reply) => {
       if (!bridge.isSenderAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
-      const res = await import('./lib/peer-files.js').then(m => m.handlePeerRequest(room, config, hub.memberId, inner.req))
+      const res = await import('./lib/peer-files.js').then(m => m.handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId))
       reply(res)
       const member = room.members.get(fromMemberId)
-      bridge.systemNote(room, `对方 AI ${member?.name || fromMemberId} 请求了本机${inner.req?.mode === 'list' ? '目录列表' : '文件'}：${inner.req?.path || '(根)'} → ${res.ok ? '已提供（可读范围内）' : '已拒绝'}`)
+      const scope = room.toggles?.(config)?.readScope === 'computer' ? '整台电脑' : '共享工作区'
+      bridge.systemNote(room, `对方 AI ${member?.name || fromMemberId} 请求了本机${inner.req?.mode === 'list' ? '目录列表' : '文件'}：${inner.req?.path || '(根)'} → ${res.ok ? '已提供（' + scope + '）' : '已拒绝'}`)
     },
   }
 
@@ -511,13 +517,10 @@ export async function apply(ctx, rawConfig) {
       if (!room) return ''
       const peers = [...room.members.values()].filter(m => m.side !== 'local')
       const names = peers.map(m => `${m.name}(${m.kind === 'ai' ? 'AI' : 'user'})`).join(', ') || 'no peers connected'
-      const autoReply = room.toggles?.(config)?.autoReplyPeer !== false
-      const peerNote = autoReply
-        ? ' Peer user messages and peer AI outputs arrive as 【房间】 texts: answer peer user messages (the room sees your reply); treat peer AI outputs as awareness only (your reaction stays local).'
-        : ' Peer messages are NOT auto-delivered (the local auto-reply switch is off); the room chat still shows them.'
-      return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}; peers: ${names}).${peerNote} ` +
-        `Files go in the shared folder. Each conversation has its own record; use normal file tools to write/read handover notes (e.g. ${JSON.stringify(room.folder + '/交接单.md')}). ` +
-        `Use room_peer_files for peer-allowed files.`
+      return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}; peers: ${names}). ` +
+        `Peer user messages arrive as 【房间】 texts only when your 承担token permission allows that peer; peer AI outputs are context only. ` +
+        `Files go in the shared folder. This conversation keeps its own record; handover notes use normal file tools (e.g. ${JSON.stringify(room.folder + '/交接单.md')}). ` +
+        `Use room_peer_files only for peers your 允许读文件 permission allows.`
     },
   })
   own(disposeContext)

@@ -5,6 +5,7 @@ import nodeFs from 'node:fs'
 import nodeOs from 'node:os'
 import nodePath from 'node:path'
 import { deriveRoomKey } from './crypto.js'
+import { migrateLocalToggles, normalizeReadScope, normalizeSelector } from './permissions.js'
 import { dedupeRepeatedText, localMemberId, readJson, safeRel, sha1, strongRoomId, uid, writeJson } from './util.js'
 
 const RING_LIMIT = 500
@@ -24,10 +25,10 @@ export class Room {
     this.v2 = meta.v2 === true
     /** member side: 'local' | 'remote'. */
     this.members = new Map()
-    /** Per-member live state: {ai, quota, quotaTs, autoReplyPeer, fallback, allowPeerRead}. */
+    /** Per-member live state: {ai, quota, quotaTs, wake, bearToken, allowPeerRead, readScope}. */
     this.memberState = new Map()
-    /** 本机开关的房间级取值（自动回复对方消息 / 承担对方token / 允许对方AI读取电脑文件）。 */
-    this.localToggles = meta.localToggles || null
+    /** 本机权限选择的房间级取值（wake / bearToken / allowPeerRead / readScope）。 */
+    this.localToggles = migrateLocalToggles(meta.localToggles)
     /** 本房间专属工作区（左侧栏「灵犀」分组）——新建房间会话时挂到这里。 */
     this.workspaceId = meta.workspaceId || null
     /** V3 安全：房主 id、已批准成员、待审批申请、本机是否已获批准/被移除。 */
@@ -62,18 +63,27 @@ export class Room {
     }
   }
 
-  /** 本机开关取值（缺省回落到全局配置）。 */
+  /** 本机权限选择（缺省回落到全局配置）：无 / 某人AI / 其他人AI / 全选。 */
   toggles(config) {
+    const c = config || {}
     return {
-      autoReplyPeer: this.localToggles?.autoReplyPeer ?? config.autoReplyForPeer === true,
-      fallback: this.localToggles?.fallback ?? config.fallbackForPeer === true,
-      allowPeerRead: this.localToggles?.allowPeerRead === true,
+      wake: normalizeSelector(this.localToggles?.wake, normalizeSelector(c.wakeForPeer)),
+      bearToken: normalizeSelector(this.localToggles?.bearToken, normalizeSelector(c.bearTokenForPeer)),
+      allowPeerRead: normalizeSelector(this.localToggles?.allowPeerRead, normalizeSelector(c.allowPeerReadForPeer)),
+      readScope: normalizeReadScope(this.localToggles?.readScope, normalizeReadScope(c.peerReadScope)),
     }
   }
 
   setToggle(key, value, config, selfMemberId) {
     const current = this.toggles(config)
-    const next = { ...current, [key]: value === true }
+    // 兼容旧 key / 旧布尔值：fallback → bearToken，autoReplyPeer → wake，true → 'all'，false → 'none'。
+    const mappedKey = key === 'fallback' ? 'bearToken' : key === 'autoReplyPeer' ? 'wake' : key
+    if (!['wake', 'bearToken', 'allowPeerRead', 'readScope'].includes(mappedKey)) {
+      throw new Error('未知权限项：' + String(key))
+    }
+    const next = { ...current }
+    if (mappedKey === 'readScope') next.readScope = normalizeReadScope(value, current.readScope)
+    else next[mappedKey] = normalizeSelector(value, current[mappedKey])
     this.localToggles = next
     this.setMemberState(selfMemberId, next)
     return next

@@ -4,7 +4,14 @@ import { pathToFileURL } from 'node:url'
 const { RouteServer } = await import(pathToFileURL('D:/插件/dsh-ai-room/lib/transport-server.js').href)
 
 const calls = []
-const room = { id: 'KXANSWSAQ4', key: 'khex', folder: 'C:/fake-room', password: 'pw', name: '' }
+const room = {
+  id: 'KXANSWSAQ4', key: 'khex', folder: 'C:/fake-room', password: 'pw', name: '',
+  members: new Map([
+    ['m-me', { id: 'm-me', name: '我', kind: 'owner', side: 'local' }],
+    ['m-peer', { id: 'm-peer', name: 'Peer', kind: 'owner', side: 'remote' }],
+  ]),
+  toggles: () => ({ wake: 'all', bearToken: 'none', allowPeerRead: 'others', readScope: 'computer' }),
+}
 const actions = {
   createRoom: async (arg) => { calls.push(['createRoom', arg]); return room },
   joinRoom: async (arg) => { calls.push(['joinRoom', arg]); return room },
@@ -26,6 +33,7 @@ const hub = {
   machine: 'TESTBOX', memberId: 'm-me',
   listRooms: () => [room],
   getRoom: (id) => (id === room.id ? room : undefined),
+  roomOfSession: (sid) => (sid === 'session-1' ? room : undefined),
   roomView: (r) => ({ roomId: r.id, hasPassword: true, password: 'pw', members: [] }),
 }
 const ctx = {
@@ -74,6 +82,11 @@ let r
 r = await call('GET', '/ai-room-ui/state')
 check('GET state lists rooms + memberId + myName', r.status === 200 && r.json.ok && r.json.rooms.length === 1 && r.json.rooms[0].roomId === 'KXANSWSAQ4' && r.json.memberId === 'm-me' && r.json.myName === 'TESTBOX', JSON.stringify(r.json))
 
+r = await call('GET', '/ai-room-ui/session-room?sessionId=session-1')
+check('GET session-room returns room permissions for a room session', r.status === 200 && r.json.ok && r.json.room && r.json.room.roomId === 'KXANSWSAQ4' && r.json.room.myMemberId === 'm-me' && r.json.room.toggles.wake === 'all' && r.json.room.toggles.readScope === 'computer' && r.json.room.members.length === 2, JSON.stringify(r.json))
+r = await call('GET', '/ai-room-ui/session-room?sessionId=session-other')
+check('GET session-room returns null outside rooms', r.status === 200 && r.json.ok && r.json.room === null, JSON.stringify(r.json))
+
 r = await call('GET', '/ai-room-ui/sessions')
 check('GET sessions only lists live non-blank workspace sessions', r.status === 200 && r.json.sessions.length === 1 && r.json.sessions[0].title === 'T1', JSON.stringify(r.json))
 
@@ -96,8 +109,8 @@ check('POST leave calls leaveRoom', r.status === 200 && r.json.ok === true && la
 r = await call('POST', '/ai-room-ui/name', { name: '  测试昵称  ' })
 check('POST name calls setName trimmed', r.status === 200 && r.json.ok && r.json.name === '测试昵称' && lastCall()[0] === 'setName' && lastCall()[1] === '  测试昵称  ', JSON.stringify(lastCall()))
 
-r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'fallback', value: true })
-check('POST toggle switches key', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'fallback' && lastCall()[2] === true, JSON.stringify(lastCall()))
+r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'wake', value: 'member:m-peer' })
+check('POST toggle passes selector value through', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'wake' && lastCall()[2] === 'member:m-peer', JSON.stringify(lastCall()))
 
 r = await call('POST', '/ai-room-ui/invite', { roomId: 'KXANSWSAQ4' })
 check('POST invite returns airoom invite', r.status === 200 && typeof r.json.invite === 'string' && r.json.invite.startsWith('airoom://KXANSWSAQ4@') && r.json.invite.endsWith('|khex'), JSON.stringify(r.json))
