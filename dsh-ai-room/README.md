@@ -12,17 +12,23 @@
 
 要求：词元工坊（DSH）版本 **0.3.0-rc.3 及以上**（0.3.x 均可）。
 
-### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.2.9.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.2.9.tgz`）
+### 最快：粘贴地址直接安装（不用下载，也不用配置索引）
+1. 词元工坊 → **插件** → **添加插件**
+2. 粘贴这个地址并安装（这是插件压缩包直链，GitHub 打不开也能装）：
+   `https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz`
+3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
-拿到 `灵犀插件-v1.2.9.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.2.9.tgz`
+### 方式 A：一个文件最简安装（推荐）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.2.10.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.2.10.tgz`）
+
+拿到 `灵犀插件-v1.2.10.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.2.10.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.2.9.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.2.10.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -63,7 +69,17 @@ AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页
 也有零依赖命令行 CLI（同一目录 `standalone/cli.mjs`）：`node cli.mjs create|join|send|messages|approve|reject|kick|invite|leave ...`
 
 ### 方式 D：插件市场「发现 / Discover」（推荐给朋友）
-> **为什么朋友搜不到**：DSH 默认**不带任何第三方插件索引**，搜索框只搜已添加的索引源。必须先在插件页打开「**自定义插件索引**」开关，再添加下面的索引源，才能搜到（搜 `dsh-ai-room`、`灵犀`、`Lingxi`、`ai-room` 都可以）。
+> **为什么朋友搜不到**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页的搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源（下面有自动脚本）。
+
+**一键让朋友能搜到**：把仓库根目录的 `install-lingxi.cmd` 发给朋友双击（或让他在 PowerShell 里运行一行）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi.ps1 -OutFile install-lingxi.ps1; .\install-lingxi.ps1"
+```
+
+脚本会自动：① 在词元工坊 profile 里打开「自定义插件索引」；② 把本插件的索引源写进去。**重启词元工坊**后，在「插件 → 发现」搜 `dsh-ai-room` 或 `灵犀` 即可安装（也可以直接让他用上面的「粘贴地址直接安装」）。
+
+**手动添加索引源**：
 
 1. 词元工坊 → **插件** 页 → 找到「**实验性插件**」→ 打开「**自定义插件索引**」（英文界面：Custom plugin indexes）。页面顶部会出现「**发现**」（Discover）标签
 2. 切到「发现」→ 点「**添加索引源**」→ 源地址填下面任意一个（国内网络推荐 jsDelivr 镜像）：

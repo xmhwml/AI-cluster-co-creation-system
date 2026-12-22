@@ -556,11 +556,20 @@ window.__ModuleLoader__.load({
       const copyInstallGuide = () => {
         const lines = [
           '【灵犀插件安装】',
-          '1. 词元工坊 → 插件 → 实验性插件 → 打开「自定义插件索引」',
-          '2. 切到「发现」→ 添加索引源 → 填：',
+          '最快（不用配置索引）：',
+          '1. 词元工坊 → 插件 → 添加插件',
+          '2. 粘贴下面地址，点安装：',
+          '   https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz',
+          '',
+          '想在「发现」里搜到（一次配置）：',
+          '1. 按 Win+R 输入 powershell 回车，在窗口里粘贴运行：',
+          '   powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi.ps1 -OutFile install-lingxi.ps1; .\\install-lingxi.ps1"',
+          '2. 重启词元工坊 → 插件 → 发现 → 搜 dsh-ai-room 或 灵犀 → 安装',
+          '',
+          '手动添加索引源：',
+          '   插件 → 实验性插件 → 打开「自定义插件索引」→ 发现 → 添加索引源：',
           '   https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json',
-          '3. 保存后在搜索框搜 dsh-ai-room（或「灵犀」）→ 安装 → 刷新页面',
-          '离线包：https://github.com/xmhwml/AI-cluster-co-creation-system/releases/latest',
+          '安装完刷新页面；下载页：https://github.com/xmhwml/AI-cluster-co-creation-system/releases/latest',
         ]
         navigator.clipboard.writeText(lines.join('\n'))
           .then(() => { setNotice('已复制「灵犀插件安装指引」，直接发给朋友即可。'); setTimeout(() => setNotice(''), 4000) })
