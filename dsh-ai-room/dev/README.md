@@ -15,7 +15,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `history-test.mjs` | 房间历史同步不再自动注入 AI / 交接单专用动作已移除 / 当前对话记录读取（隐藏旧版历史注入）/ 房主回发历史 | 9/9 |
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→踢人 | 10/10 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 session-room/session-chat/import-session/delete-session，handover 已移除返回 404）+ 400/404 | 26/26 |
-| `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、四个权限选择器、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」）+ 房间会话的原生风格聊天、空状态、作者小字（最小 React stub） | 23/23 |
+| `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、四个权限选择器、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」，可读取类型仅在允许读文件选中人后出现）+ 房间会话的原生风格聊天、空状态、作者小字（最小 React stub） | 26/26 |
 | `behavior-fixes-test.mjs` | 回复不重复 / 对等读取按人授权与整台电脑范围 / 额度用尽暂停注入与恢复 / 命令唤醒与承担token门控 / 对方 AI 输出缓存 / 旧布尔与旧单选值迁移 / 多选各个用户与唤醒目标解析 / 导入对话 / 对话列表同步 / 不自动新建对话 | 38/38 |
 | `tool-scope-test.mjs` | 房间工具只挂到房间会话 Agent；普通 Agent 不接收；离开房间时移除；重复同步幂等 | 6/6 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |

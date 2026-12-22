@@ -610,9 +610,12 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           optionButton('readScope', 'computer', '整台电脑', '可读取这台电脑上的全部文件', t.readScope === 'computer'),
         ]
       }
+      // 「可读取类型」只在「允许读文件」选中了至少一个用户（或全选）后才出现；没允许任何人读文件时不需要选范围。
+      const readEnabled = t.allowPeerRead === 'all' || t.allowPeerRead === 'others' || permPicked(t.allowPeerRead, peers).length > 0
+      const keys = readEnabled ? ['wake', 'bearToken', 'allowPeerRead', 'readScope'] : ['wake', 'bearToken', 'allowPeerRead']
       return h('div', { className: 'lx-perm-row' },
         h('style', null, PERM_CSS),
-        ...['wake', 'bearToken', 'allowPeerRead', 'readScope'].map(key => h('button', {
+        ...keys.map(key => h('button', {
           key, type: 'button', className: 'lx-perm-chip', 'aria-haspopup': 'dialog',
           title: PERM_SPECS[key].name + '：' + permValueLabel(key, t[key], peers),
           onClick: () => openDialog(dialogId(key)),
@@ -620,8 +623,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h('span', { className: 'lx-perm-chip-name' }, PERM_SPECS[key].name),
           h('span', { className: 'lx-perm-chip-val' }, permValueLabel(key, t[key], peers)),
           h('span', { className: 'lx-perm-chip-caret', 'aria-hidden': true }))),
-        ...['wake', 'bearToken', 'allowPeerRead'].map(key => modalNode(dialogId(key), PERM_SPECS[key].name, selectorBody(key))),
-        modalNode(dialogId('readScope'), PERM_SPECS.readScope.name, scopeBody()))
+        ...keys.filter(key => key !== 'readScope').map(key => modalNode(dialogId(key), PERM_SPECS[key].name, selectorBody(key))),
+        readEnabled ? modalNode(dialogId('readScope'), PERM_SPECS.readScope.name, scopeBody()) : null)
     }
 
     /** 输入框工具行里的灵犀权限选择：只在房间会话出现。 */

@@ -37,6 +37,7 @@ function beginHooks(overrides) { hookCursor = 0; hookOverrides = overrides || []
 
 // ---------- 渲染遍历 ----------
 let texts = []
+let hostNodes = []
 let panelOverrides = []
 function walk(node) {
   if (node === null || node === undefined || node === false || node === true) return
@@ -50,6 +51,7 @@ function walk(node) {
     walk(node.type(props))
     return
   }
+  hostNodes.push(node)
   walk(node.children)
   if (node.props && node.props.children && node.props.children !== undefined) walk(node.props.children)
 }
@@ -165,7 +167,7 @@ try {
   check('nickname row is above the room list', text.indexOf('我的昵称') > -1 && text.indexOf('我的房间') > -1 && text.indexOf('我的昵称') < text.indexOf('我的房间'), text.slice(0, 260))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
-// 3b) 输入框权限选择器：房间会话渲染四个 chip + 选项；无房间会话返回 null
+// 3b) 输入框权限选择器：房间会话渲染 chip + 选项；「可读取类型」仅在允许读文件选中人后出现；无房间会话返回 null
 try {
   const composer = registered['conversation.input.left']
   const composerRoom = {
@@ -179,9 +181,22 @@ try {
   }
   beginHooks([composerRoom])
   texts = []
-  walk(composer({ sessionId: 'session-a' }))
+  hostNodes = []
+  const permTree = composer({ sessionId: 'session-a' })
+  walk(permTree)
   const permText = texts.join(' ')
-  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('可读取类型') && permText.includes('无') && permText.includes('共享工作区') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
+  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('无') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
+  const chipLabels = () => hostNodes.filter(n => n.type === 'button' && String(n.props?.className || '').includes('lx-perm-chip')).map(n => nodeText(n))
+  check('read scope selector is hidden while no peer is allowed to read files', chipLabels().length === 3 && !chipLabels().some(t => t.includes('可读取类型')), JSON.stringify(chipLabels()))
+  const readRoom = { ...composerRoom, toggles: { ...composerRoom.toggles, allowPeerRead: 'members:m-peer', readScope: 'workspace' } }
+  beginHooks([readRoom])
+  texts = []
+  hostNodes = []
+  const readTree = composer({ sessionId: 'session-read' })
+  walk(readTree)
+  const readText = texts.join(' ')
+  check('read scope selector appears once a peer is allowed to read files', readText.includes('可读取类型') && readText.includes('共享工作区') && readText.includes('整台电脑'), readText.slice(0, 700))
+  check('read scope chip is shown after a peer is allowed to read files', chipLabels().length === 4 && chipLabels().some(t => t.includes('可读取类型')), JSON.stringify(chipLabels()))
   // 房间里只有自己且选的是「全选」时，只能有一个「当前」（不能「无」和「全选」同时标当前）
   const soloRoom = {
     roomId: 'SOLOROOM12', name: '', myMemberId: 'm-me',
@@ -193,7 +208,7 @@ try {
   walk(composer({ sessionId: 'session-solo' }))
   const soloText = texts.join(' ')
   const currentCount = (soloText.match(/当前/g) || []).length
-  check('solo room marks exactly one option as current in each permission dialog', currentCount === 4 && soloText.includes('房间里还没有其他用户'), JSON.stringify({ currentCount, text: soloText.slice(0, 300) }))
+  check('solo room marks exactly one option as current in each permission dialog', currentCount === 3 && soloText.includes('房间里还没有其他用户'), JSON.stringify({ currentCount, text: soloText.slice(0, 300) }))
   beginHooks([null])
   const none = composer({ sessionId: 'session-x' })
   check('composer permission selectors render nothing outside rooms', none === null, String(none))
