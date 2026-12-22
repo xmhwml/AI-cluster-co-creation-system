@@ -13,13 +13,13 @@
 
 > **先说清楚**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源。
 
-**一键让朋友能搜到**：把仓库根目录的 `install-lingxi.cmd` 发给朋友双击；或让他在 PowerShell 里运行：
+**一键让朋友能搜到**：把仓库根目录的 `install-lingxi.cmd` 发给朋友双击（下载：<https://xmhwml.github.io/AI-cluster-co-creation-system/install-lingxi.cmd>，也可以把仓库根目录的这个文件直接发给他）；或让他在 PowerShell 里运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi.ps1 -OutFile install-lingxi.ps1; .\install-lingxi.ps1"
 ```
 
-脚本会自动打开「自定义插件索引」并写入本插件索引源。**重启词元工坊**后：插件 → 发现 → 搜 `dsh-ai-room` / `灵犀` → 安装。
+脚本会自动打开「自定义插件索引」并写入本插件索引源。**重启词元工坊**后：插件 → 发现 → 搜 `dsh-ai-room` / `灵犀` → 安装。索引里的安装源是 jsDelivr 上的静态 npm registry，安装包直接从 jsDelivr 下载，**不需要访问 GitHub**。
 
 **手动添加索引源**：
 
@@ -36,10 +36,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 ## 方式二：本地 tgz / zip 离线安装
 
-- tgz：在词元工坊对话里说「安装插件 `C:\路径\灵犀插件-v1.2.10.tgz`」
+- tgz：在词元工坊对话里说「安装插件 `C:\路径\灵犀插件-v1.2.11.tgz`」
 - zip：解压后在 插件 → 添加插件 → 选择 `dsh-ai-room` 文件夹
 
 下载：<https://github.com/xmhwml/AI-cluster-co-creation-system/releases/latest>
-（GitHub 打不开时可用 jsDelivr 镜像：<https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.2.10.tgz> 或把 `.tgz` 换成 `.zip`）
+（GitHub 打不开时可用 jsDelivr 镜像：<https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.2.11.tgz> 或把 `.tgz` 换成 `.zip`）
 
 完整说明见 [`dsh-ai-room/README.md`](dsh-ai-room/README.md) 与 [`dsh-ai-room/docs/MANUAL.md`](dsh-ai-room/docs/MANUAL.md)。

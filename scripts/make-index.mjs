@@ -1,7 +1,7 @@
-// 更新插件市场索引 dsh-ai-room/market/index.json（Git 源）。
+// 更新插件市场索引 dsh-ai-room/market/index.json（npm 源，自定义静态 registry 指向 jsDelivr）。
 // 用法（在仓库根目录已提交后运行）：node scripts/make-index.mjs
-// 读取 dsh-ai-room/package.json 的 version，取 git HEAD 的 commit 与提交时间，
-// upsert 到索引里该插件的 versions（保留旧版本条目），然后写回索引文件。
+// 读取 dsh-ai-room/package.json 的 version，取 git HEAD 的提交时间，
+// 生成静态 npm registry（npm/dsh-ai-room），upsert 索引 versions（保留旧版本条目），然后写回索引文件。
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,8 @@ const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'dsh-ai-room', 'package.json'), 'utf8'))
 const commit = git('rev-parse', 'HEAD')
 const ts = Number(git('show', '-s', '--format=%ct', commit))
+const registryUrl = `https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v${pkg.version}/npm/`
+execFileSync(process.execPath, [path.join(root, 'scripts', 'make-npm-registry.mjs')], { stdio: 'inherit' })
 const indexPath = path.join(root, 'dsh-ai-room', 'market', 'index.json')
 const index = JSON.parse(fs.readFileSync(indexPath, 'utf8'))
 const plugin = index.plugins.find(p => p.name === pkg.name)
@@ -20,10 +22,8 @@ const entry = {
   version: pkg.version,
   publishTimestamp: ts,
   source: {
-    type: 'git',
-    url: String(pkg.repository.url).replace(/\.git$/, ''),
-    commit,
-    path: 'dsh-ai-room',
+    type: 'npm',
+    registry: registryUrl,
   },
 }
 if (pkg.engines && pkg.engines.dsh) entry.engines = { dsh: pkg.engines.dsh }
@@ -32,4 +32,4 @@ fs.writeFileSync(indexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
 // 仓库根目录也放一份 index.json：朋友在 Discover 里直接填仓库地址（不填路径）也能读到。
 const rootIndexPath = path.join(root, 'index.json')
 fs.writeFileSync(rootIndexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
-console.log('updated index.json + root index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7))
+console.log('updated index.json + root index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7) + ' (npm registry ' + registryUrl + ')')

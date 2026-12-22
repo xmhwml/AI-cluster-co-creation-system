@@ -9,8 +9,10 @@ window.__ModuleLoader__.load({
     const API = '/ai-room-ui'
     const BRAND = '灵犀'
     const SUBTITLE = '多机 AI 协作 · 心有灵犀 · 共用对话与文件'
-    const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
-    const BORDER = 'var(--dsw-alias-color-border-secondary, #e3e3ea)'
+const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
+const BORDER = 'var(--dsw-alias-color-border-secondary, #e3e3ea)'
+const LATEST_TGZ_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz'
+const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json'
     const TEXT = 'var(--dsw-alias-color-text-primary, inherit)'
 
     async function api(pathname, body) {
@@ -413,6 +415,8 @@ window.__ModuleLoader__.load({
         const lines = ['【灵犀】邀请你加入我的房间', '房号：' + room.roomId]
         if (room.password) lines.push('密码：' + room.password)
         lines.push('在「灵犀」面板 → 加入房间，填房号' + (room.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
+        lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
+        lines.push(LATEST_TGZ_URL)
         navigator.clipboard.writeText(lines.join('\n'))
           .then(() => { setCopied('已复制房间信息'); setTimeout(() => setCopied(''), 2000) })
           .catch(() => setCopied('复制失败'))
@@ -653,6 +657,8 @@ window.__ModuleLoader__.load({
                 const lines = ['【灵犀】邀请你加入我的房间', '房号：' + r.roomId]
                 if (r.password) lines.push('密码：' + r.password)
                 lines.push('在「灵犀」面板 → 加入房间，填房号' + (r.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
+                lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
+                lines.push(LATEST_TGZ_URL)
                 try {
                   await navigator.clipboard.writeText(lines.join('\n'))
                   setNotice('房间 ' + r.roomId + ' 已创建，房间信息（房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
