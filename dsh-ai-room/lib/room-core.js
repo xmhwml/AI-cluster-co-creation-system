@@ -24,9 +24,9 @@ export class Room {
     this.v2 = meta.v2 === true
     /** member side: 'local' | 'remote'. */
     this.members = new Map()
-    /** Per-member live state: {ai, quota, quotaTs, fallback, allowPeerRead}. */
+    /** Per-member live state: {ai, quota, quotaTs, autoReplyPeer, fallback, allowPeerRead}. */
     this.memberState = new Map()
-    /** 本机两个开关的房间级取值（承担对方token / 允许对方AI读取电脑文件）。 */
+    /** 本机开关的房间级取值（自动回复对方消息 / 承担对方token / 允许对方AI读取电脑文件）。 */
     this.localToggles = meta.localToggles || null
     /** 本房间专属工作区（左侧栏「灵犀」分组）——新建房间会话时挂到这里。 */
     this.workspaceId = meta.workspaceId || null
@@ -65,6 +65,7 @@ export class Room {
   /** 本机开关取值（缺省回落到全局配置）。 */
   toggles(config) {
     return {
+      autoReplyPeer: this.localToggles?.autoReplyPeer ?? config.autoReplyForPeer === true,
       fallback: this.localToggles?.fallback ?? config.fallbackForPeer === true,
       allowPeerRead: this.localToggles?.allowPeerRead === true,
     }
@@ -241,6 +242,7 @@ export class RoomHub {
       workspaceId: room.workspaceId,
       sessions: this.roomSessionIds(room),
       quotaOk: room.localQuotaOk,
+      toggles: room.toggles(this.config),
       relay: room.relayConnected === true,
       isOwner: room.ownerId === this.memberId,
       ownerId: room.ownerId,

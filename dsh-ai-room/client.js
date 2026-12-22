@@ -617,6 +617,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
+      const localToggles = room.toggles && typeof room.toggles === 'object' ? room.toggles : (self || {})
       const copyInvite = () => {
         api('/invite', { roomId: room.roomId }).then(v => navigator.clipboard.writeText(v.invite))
           .then(() => { setCopied('已复制邀请串'); setTimeout(() => setCopied(''), 2000) })
@@ -670,12 +671,17 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         h('div', { className: 'lx-subhead' }, '本机开关'),
         h('div', { className: 'lx-toggles' },
           h(Toggle, {
-            label: '承担对方 token', checked: self?.fallback === true,
-            hint: '对方 token 不足时，由本机 AI 代答（消耗本机额度，回复标注【代答】）',
+            label: '自动回复对方消息', checked: localToggles.autoReplyPeer === true,
+            hint: '开启：对方每条消息都会自动交给本机 AI 处理（消耗本机 token）；关闭：只同步显示，不自动唤醒本机 AI',
+            onChange: v => onToggle(room.roomId, 'autoReplyPeer', v),
+          }),
+          h(Toggle, {
+            label: '承担对方 token', checked: localToggles.fallback === true,
+            hint: '对方 token 不足时，由本机 AI 代答（需同时开启「自动回复对方消息」；消耗本机额度，回复标注【代答】）',
             onChange: v => onToggle(room.roomId, 'fallback', v),
           }),
           h(Toggle, {
-            label: '允许对方 AI 读取电脑文件', checked: self?.allowPeerRead === true,
+            label: '允许对方 AI 读取电脑文件', checked: localToggles.allowPeerRead === true,
             hint: '开启后对方 AI 只能列出/读取房间共享文件夹（共享工作区）里的文件；本机其他目录永远不可读',
             onChange: v => onToggle(room.roomId, 'allowPeerRead', v),
           })))

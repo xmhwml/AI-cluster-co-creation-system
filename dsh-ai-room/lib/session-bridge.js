@@ -26,6 +26,9 @@ function isContextNoise(text) {
 export const HANDOVER_FILE = '交接单.md'
 /** 旧版「让 AI 整理/读取交接单」提示的前缀（仅用于把历史消息显示成系统备注）。 */
 export const HANDOVER_MARK = '【灵犀交接】'
+/** 对方 AI 输出最多缓存多少条、每条留多少字符，避免下一条消息一次带入过大的上下文。 */
+const PEER_AI_CONTEXT_MAX = 6
+const PEER_AI_CONTEXT_CHARS = 400
 
 /** 解析注入到会话里的对方房间消息，还原成聊天气泡。 */
 function parseInjectedRoomText(text) {
@@ -70,6 +73,8 @@ export class SessionBridge {
     this.sendRemoteFn = sendRemote || (() => {})
     /** roomId → Map<sessionId, binding>; binding = {abort, fingerprints, lastAssistantText, lastAssistantAt}. */
     this.bindings = new Map()
+    /** Called after room session membership changes (used to scope room tools per Agent). */
+    this.onSessionsChanged = null
     this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
   }
 
@@ -142,6 +147,7 @@ export class SessionBridge {
         if (!ids.has(id)) this.stopSession(room, id)
       }
     }
+    try { this.onSessionsChanged?.() } catch { /* tool scope refresh is best effort */ }
   }
 
   /** 定时扫描：发现用户在房间工作区里新建的对话并开始跟进。 */
@@ -456,6 +462,12 @@ export class SessionBridge {
       if (!stored) return
       // 系统备注（请求回执等）只进记录/面板聊天，不注入 AI，避免无谓的回合与报错。
       if (stored.from?.kind === 'system') return
+      // 省 token：默认不自动唤醒本机 AI；对方消息仍进房间日志与界面，需要时在房间详情里打开开关。
+      const autoReply = room.toggles?.(this.config)?.autoReplyPeer !== false
+      if (!autoReply) {
+        this.noteDelivered(room, room.sessionId, stored.seq)
+        return
+      }
       await this.promptRoom(room, stored)
       return
     }
@@ -474,7 +486,7 @@ export class SessionBridge {
     }
     if (msg.kind === 'quota') {
       room.remoteQuotaOk = msg.ok !== false
-      if (msg.ok === false && this.config.fallbackForPeer) {
+      if (msg.ok === false && this.config.fallbackForPeer && room.toggles?.(this.config)?.autoReplyPeer !== false) {
         this.systemNote(room, '对方端额度不足。开启代答：此后对方用户的消息由本机 AI 直接处理，回复开头请标注【代答】。')
       }
     }
@@ -496,8 +508,8 @@ export class SessionBridge {
     // 等对方下一条用户消息到来时一并带入，本机 AI 仍能看到对方的 AI 说了什么。
     if (stored.from?.kind === 'ai') {
       if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
-      room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, 800)}`)
-      if (room._peerAiContext.length > 20) room._peerAiContext.shift()
+      room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, PEER_AI_CONTEXT_CHARS)}`)
+      if (room._peerAiContext.length > PEER_AI_CONTEXT_MAX) room._peerAiContext.shift()
       this.noteDelivered(room, room.sessionId, stored.seq)
       return
     }

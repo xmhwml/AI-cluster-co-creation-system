@@ -6,17 +6,17 @@ import { applyPeerResponse } from './peer-files.js'
 const PARAMETERS = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick'], description: 'create 建房（可带密码，密码需≥8位含字母和数字）；join 用邀请串或「房号+可选密码」申请加入（等房主同意）；invite 补发邀请串；status 列出房间、待审批申请与成员状态；leave 退出房间；toggle 切换本机开关；bind 把房间绑到已有会话（房主与组员都可用）；new_session 在房间工作区新建一个对话（并设为接收房间消息的主对话）；set_primary 把房间工作区里的某个对话设为接收房间消息的主对话；approve 房主同意某人的加入申请；reject 房主拒绝加入申请；kick 房主移除已加入的成员。' },
-    roomId: { type: 'string', description: '房间号（create 可留空自动生成 10 位强房号；自定义需≥8位且含字母和数字）。' },
-    sessionId: { type: 'string', description: 'bind/set_primary 用：本机会话 id（面板会话列表或会话引用里可得）。' },
-    memberId: { type: 'string', description: 'approve/reject/kick 用：申请加入或要移除的成员 id（status 的 pending/members 里有）。' },
-    password: { type: 'string', description: '房间密码，非必选；建房时设置后对方加入须带同一密码。' },
-    toggleKey: { type: 'string', enum: ['fallback', 'allowPeerRead'], description: 'toggle 用：fallback=承担对方token；allowPeerRead=允许对方AI读取电脑文件。' },
-    toggleValue: { type: 'boolean', description: 'toggle 用：开=true，关=false。' },
-    invite: { type: 'string', description: 'join 用：对方发来的邀请串 airoom://房间号@地址|密钥（直连模式）。' },
-    origin: { type: 'string', description: 'join 用：对方 GUI 地址（直连模式，如 http://100.x.y.z:PORT）。' },
-    key: { type: 'string', description: 'join 用：直连模式的房间密钥（邀请串 | 后那段）。' },
-    name: { type: 'string', description: '房间备注名，可选。' },
+    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick'], description: 'create 建房；join 加入；invite 补邀请；status 状态；leave 退出；toggle 开关；bind 绑已有对话；new_session 新建对话；set_primary 设主对话；approve/reject/kick 审批或移除成员。' },
+    roomId: { type: 'string', description: '房间号；create 可留空自动生成。' },
+    sessionId: { type: 'string', description: '本机会话 id（bind/set_primary）。' },
+    memberId: { type: 'string', description: '成员 id（approve/reject/kick）。' },
+    password: { type: 'string', description: '房间密码（可选）。' },
+    toggleKey: { type: 'string', enum: ['fallback', 'allowPeerRead', 'autoReplyPeer'], description: 'fallback 代答；allowPeerRead 允许读共享文件夹；autoReplyPeer 自动回复对方消息。' },
+    toggleValue: { type: 'boolean', description: '开=true。' },
+    invite: { type: 'string', description: '邀请串 airoom://房间号@地址|密钥。' },
+    origin: { type: 'string', description: '对方 GUI 地址（直连）。' },
+    key: { type: 'string', description: '邀请串密钥。' },
+    name: { type: 'string', description: '房间备注名（可选）。' },
   },
   required: ['action'],
   additionalProperties: false,
@@ -25,10 +25,10 @@ const PARAMETERS = {
 const PEER_PARAMETERS = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['list', 'read'], description: 'list=列出对方允许读取的根与目录内容；read=读取对方一个文件（8MB 内）。' },
-    roomId: { type: 'string', description: '房间号；只加入了一个房间时可省略。' },
-    path: { type: 'string', description: '相对路径；list 首次可留空（返回可读根目录）。' },
-    peer: { type: 'string', description: '对端成员名；只有一个对端时可省略。' },
+    action: { type: 'string', enum: ['list', 'read'], description: 'list 列表；read 读取一个文件（8MB 内）。' },
+    roomId: { type: 'string', description: '房间号（只有一个房间时可省略）。' },
+    path: { type: 'string', description: '相对路径；list 首次留空。' },
+    peer: { type: 'string', description: '对端成员名（只有一个对端时可省略）。' },
   },
   required: ['action'],
   additionalProperties: false,
@@ -45,7 +45,7 @@ export function roomManageTool(deps) {
   const { hub, bridge, relay, config, origin, machine, actions } = deps
   return {
     name: 'room_manage',
-    description: '管理 AI 跨电脑共享对话房间（灵犀，ai-room 插件）。房间即工作区，可开多个对话；新对话不会自动载入旧记录。需要延续进展时，直接按用户要求用普通文件工具把进展写成交接单文件（如共享文件夹里的 交接单.md）或读取它，没有专用插件动作。create=建房（随机房号，可设密码）；join=「房号+可选密码」经公网中继申请加入（等房主同意），或用邀请串直连加入；new_session=在房间工作区新建一个对话并设为主对话；set_primary=把房间工作区里的某个对话设为接收房间消息的主对话；bind=把房间绑到本机已有会话；invite=补发邀请串；status=列出房间、对话、成员、AI 与 token 余量；leave=退出房间。用户说"建房/开个房间/加入房间/房间状态/在房间开个新对话"时使用。',
+    description: '管理灵犀（ai-room）共享房间：建房、加入、邀请、状态、审批/踢人、切开关、绑定或新建对话。用户说建房/加入房间/房间状态/在房间开新对话时使用。房间=共享工作区；新对话不会自动带旧记录，需要时用普通文件工具读写共享文件夹里的交接单.md。',
     parameters: PARAMETERS,
     output: { schema: OUTPUT_SCHEMA, render: textRender },
     timeoutMs: 60000,
@@ -134,7 +134,7 @@ export function roomManageTool(deps) {
         } else if (action === 'toggle') {
           const room = hub.getRoom(String(args.roomId || ''))
           if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
-          else if (args.toggleKey !== 'fallback' && args.toggleKey !== 'allowPeerRead') result = { ok: false, error: 'toggleKey 必须是 fallback 或 allowPeerRead' }
+          else if (!['fallback', 'allowPeerRead', 'autoReplyPeer'].includes(args.toggleKey)) result = { ok: false, error: 'toggleKey 必须是 fallback、allowPeerRead 或 autoReplyPeer' }
           else {
             const toggles = room.setToggle(args.toggleKey, args.toggleValue === true, config, hub.memberId)
             bridge.sendState(room)
@@ -158,7 +158,7 @@ export function peerFilesTool(deps) {
   const { hub, relay, config, machine } = deps
   return {
     name: 'room_peer_files',
-    description: '读取房间内对方电脑上允许共享的文件（对方需开启《允许对方AI读取电脑文件》）。list=列对方可读根目录或某目录内容；read=取回一个文件到本机房间文件夹 .from/ 下。用户说"看看对方电脑上的…"时使用。',
+    description: '读取房间内对方电脑上允许共享的文件（对方需开启《允许对方AI读取电脑文件》）；list=列表，read=取回文件到本机 .from/。用户说"看看对方电脑上的…"时使用。',
     parameters: PEER_PARAMETERS,
     output: { schema: OUTPUT_SCHEMA, render: textRender },
     timeoutMs: 60000,

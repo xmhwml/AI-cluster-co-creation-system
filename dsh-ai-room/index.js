@@ -15,11 +15,12 @@ import { RouteServer } from './lib/transport-server.js'
 import { Dialer } from './lib/transport-client.js'
 import { Relay } from './lib/relay.js'
 import { roomManageTool, peerFilesTool } from './lib/tools.js'
+import { RoomToolScope } from './lib/room-tools-scope.js'
 import { deriveRoomKey, passwordStrengthError, generateStrongPassword } from './lib/crypto.js'
 import { path as nodePath, uid, strongRoomId, roomIdStrengthError } from './lib/util.js'
 
 /** Service keys this plugin needs; inactive when any is absent. */
-export const inject = ['webServer', 'sessionController', 'tools', 'systemPrompt', 'timer', 'workspaceRegistry']
+export const inject = ['webServer', 'sessionController', 'tools', 'systemPrompt', 'timer', 'workspaceRegistry', 'agents']
 
 /** Loader row config; validated loosely here so no schemasty import is needed. */
 function normalizeConfig(raw) {
@@ -37,6 +38,8 @@ function normalizeConfig(raw) {
     relayHost: typeof c.relayHost === 'string' && c.relayHost.trim() !== '' ? c.relayHost.trim() : 'broker.emqx.io',
     relayPort: num(c.relayPort, 1883),
     relayDisabled: c.relayDisabled === true,
+    autoReplyForPeer: c.autoReplyForPeer === true,
+    exposeRoomToolsEverywhere: c.exposeRoomToolsEverywhere === true,
     peerReadRoots: strArr(c.peerReadRoots),
   }
 }
@@ -88,6 +91,8 @@ export async function apply(ctx, rawConfig) {
     if (!config.relayDisabled) relay.broadcast(room, stored)
   }
   const bridge = new SessionBridge(ctx, hub, config, sendRemote)
+  // 房间工具按房间会话动态挂载；离开/切换房间时由这里同步（具体实现稍后绑定）。
+  let syncAgentTools = () => {}
   // The server was built before the bridge existed; hand it over now (msg 路由需要).
   server.bridge = bridge
   filesync.announce = (room, msg) => bridge.sendOutbound(room, { from: { id: 'system', name: hub.memberName || hub.machine, kind: 'system', side: 'local' }, ...msg })
@@ -281,6 +286,7 @@ export async function apply(ctx, rawConfig) {
       bridge.disposeRoom(roomId)
       const left = hub.leaveRoom(roomId)
       await cleanupOrphanWorkspaces()
+      syncAgentTools()
       return left
     },
     setName: name => {
@@ -469,15 +475,30 @@ export async function apply(ctx, rawConfig) {
   }, 5000)
   own(() => { quotaTimer(); stateTimer(); scanTimer(); joinTimer() })
 
-  own(ctx.tools.register(roomManageTool({
-    hub, bridge, dialer, relay, config, server,
-    actions: server.actions,
-    origin: () => { try { return ctx.webServer.getOrigin() } catch { return '' } },
-    machine: hub.machine,
-  })))
-  own(ctx.tools.register(peerFilesTool({
-    hub, bridge, relay, config, machine: hub.machine,
-  })))
+  const roomToolDefs = [
+    roomManageTool({
+      hub, bridge, dialer, relay, config, server,
+      actions: server.actions,
+      origin: () => { try { return ctx.webServer.getOrigin() } catch { return '' } },
+      machine: hub.machine,
+    }),
+    peerFilesTool({ hub, bridge, relay, config, machine: hub.machine }),
+  ]
+  // 省 token：房间工具默认只挂在“房间工作区里的会话”的 Agent 上；普通会话不再携带
+  // room_manage / room_peer_files 的 JSON schema。需要普通会话里让 AI 建房/进房时，
+  // 在插件配置里设 exposeRoomToolsEverywhere: true（恢复旧版的全局工具）。
+  if (config.exposeRoomToolsEverywhere) {
+    for (const tool of roomToolDefs) own(ctx.tools.register(tool))
+  } else {
+    const scope = new RoomToolScope({ hub, tools: roomToolDefs, log: hub.log })
+    const syncAll = () => { try { scope.syncAll(ctx.agents?.list?.() || []) } catch (error) { hub.log.warn('ai-room tool scope sync failed', error?.message || error) } }
+    syncAgentTools = syncAll
+    syncAll()
+    ctx.on('agent/created', ({ agent }) => scope.sync(agent))
+    ctx.on('agent/disposed', ({ agent }) => scope.forget(agent))
+    bridge.onSessionsChanged = syncAll
+    own(() => scope.disposeAll())
+  }
 
   // Runtime context line for agents whose Session is a room session.
   const disposeContext = ctx.systemPrompt.context({
@@ -490,13 +511,13 @@ export async function apply(ctx, rawConfig) {
       if (!room) return ''
       const peers = [...room.members.values()].filter(m => m.side !== 'local')
       const names = peers.map(m => `${m.name}(${m.kind === 'ai' ? 'AI' : 'user'})`).join(', ') || 'no peers connected'
-      return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}). ` +
-        `Room members besides this machine: ${names}. Requests from peer users arrive as 【房间】 texts — answering them is your job and the reply is seen by the whole room. ` +
-        `Outputs from peer AIs also arrive as 【房间】 texts for your awareness only: react locally if needed, but do not expect the reply to reach the room. ` +
-        `Files you create land in the shared folder. ` +
-        `Each conversation keeps its own record: a new conversation does NOT auto-load earlier conversations. ` +
-        `When earlier context is needed, the user simply asks you to write a handover note into the shared folder (for example ${JSON.stringify(room.folder)}/交接单.md) with your normal file tools, and asks a new conversation's AI to read that file with its normal file tools; there is no dedicated plugin action for this. ` +
-        `Use room_peer_files to list or read a peer's allowed files.`
+      const autoReply = room.toggles?.(config)?.autoReplyPeer !== false
+      const peerNote = autoReply
+        ? ' Peer user messages and peer AI outputs arrive as 【房间】 texts: answer peer user messages (the room sees your reply); treat peer AI outputs as awareness only (your reaction stays local).'
+        : ' Peer messages are NOT auto-delivered (the local auto-reply switch is off); the room chat still shows them.'
+      return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}; peers: ${names}).${peerNote} ` +
+        `Files go in the shared folder. Each conversation has its own record; use normal file tools to write/read handover notes (e.g. ${JSON.stringify(room.folder + '/交接单.md')}). ` +
+        `Use room_peer_files for peer-allowed files.`
     },
   })
   own(disposeContext)

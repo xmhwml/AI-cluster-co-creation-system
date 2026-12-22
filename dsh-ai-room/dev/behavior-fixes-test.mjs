@@ -8,7 +8,7 @@ const lib = async n => await import(pathToFileURL(nodePath.join('D:\\', '插件'
 const { assistantTextOf } = await lib('util.js')
 const { handlePeerRequest, resolveAllowed } = await lib('peer-files.js')
 const { SessionBridge } = await lib('session-bridge.js')
-const { RoomHub } = await lib('room-core.js')
+const { Room, RoomHub } = await lib('room-core.js')
 
 let ok = 0
 let total = 0
@@ -99,6 +99,19 @@ streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data
 await new Promise(r => setTimeout(r, 150))
 check('successful assistant message restores quota and flushes deferred prompt', room2.localQuotaOk === true && prompts.length === before + 1 && prompts[prompts.length - 1].content[0].text.includes('额度用尽时的房间消息'))
 check('assistant reply broadcast exactly once (not duplicated)', broadcasts.filter(b => b.from?.kind === 'ai' && b.text === '恢复后的本地回复').length === 1)
+
+// 3b) 自动回复默认关闭；关闭时对方消息只同步不唤醒本机 AI
+const toggleRoom = new Room('room-toggles', 'k', roomFolder, {})
+check('autoReplyPeer defaults off; config can opt in', toggleRoom.toggles({ fallbackForPeer: false, autoReplyForPeer: false }).autoReplyPeer === false && toggleRoom.toggles({ autoReplyForPeer: true }).autoReplyPeer === true)
+room2.toggles = () => ({ fallback: false, allowPeerRead: false, autoReplyPeer: false })
+const beforeNoAuto = prompts.length
+await bridge.admitInbound(room2, { id: 'q-in-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '关闭自动回复时的房间消息' })
+await new Promise(r => setTimeout(r, 60))
+check('autoReplyPeer=false does not prompt the local AI', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
+room2.toggles = () => ({ fallback: false, allowPeerRead: false, autoReplyPeer: true })
+await bridge.admitInbound(room2, { id: 'q-in-3', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '开启自动回复时的房间消息' })
+await new Promise(r => setTimeout(r, 80))
+check('autoReplyPeer=true prompts the local AI again', prompts.length === beforeNoAuto + 1 && prompts[prompts.length - 1].content[0].text.includes('开启自动回复时的房间消息'), JSON.stringify(prompts.slice(-1)))
 
 const imported = await bridge.importConversation(room2, 's-src', 's1')
 const importText = prompts[prompts.length - 1].content[0].text
