@@ -182,6 +182,18 @@ try {
   walk(composer({ sessionId: 'session-a' }))
   const permText = texts.join(' ')
   check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('可读取类型') && permText.includes('无') && permText.includes('共享工作区') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
+  // 房间里只有自己且选的是「全选」时，只能有一个「当前」（不能「无」和「全选」同时标当前）
+  const soloRoom = {
+    roomId: 'SOLOROOM12', name: '', myMemberId: 'm-me',
+    toggles: { wake: 'all', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
+    members: [{ id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' }],
+  }
+  beginHooks([soloRoom])
+  texts = []
+  walk(composer({ sessionId: 'session-solo' }))
+  const soloText = texts.join(' ')
+  const currentCount = (soloText.match(/当前/g) || []).length
+  check('solo room marks exactly one option as current in each permission dialog', currentCount === 4 && soloText.includes('房间里还没有其他用户'), JSON.stringify({ currentCount, text: soloText.slice(0, 300) }))
   beginHooks([null])
   const none = composer({ sessionId: 'session-x' })
   check('composer permission selectors render nothing outside rooms', none === null, String(none))

@@ -581,7 +581,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         const spec = PERM_SPECS[key]
         const picked = permPicked(t[key], peers)
         const allActive = t[key] === 'all' || t[key] === 'others'
-        const noneActive = picked.length === 0
+        // 注意：全选时如果房间里还没有其他用户，picked 也是空数组，不能因此把「无」也标成当前。
+        const noneActive = !allActive && picked.length === 0
         return [
           h('p', { className: 'lx-modal-desc' }, spec.desc),
           optionButton(key, 'none', '无', '谁都不选', noneActive),
