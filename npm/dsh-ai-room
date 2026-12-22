@@ -1,0 +1,69 @@
+{
+  "name": "dsh-ai-room",
+  "dist-tags": {
+    "latest": "1.2.11"
+  },
+  "versions": {
+    "1.2.11": {
+      "name": "dsh-ai-room",
+      "version": "1.2.11",
+      "description": "灵犀（Lingxi）：多台电脑共用一个对话——10 位强房号 + 强密码 + 房主审批，房间=工作区可开多个独立对话，每个对话只保留自己的记录（交接单延续进展），房间消息与文件双向同步，支持跨网中继、对等文件读取与任意 AI 的 MCP 接入。",
+      "license": "MIT",
+      "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
+      "repository": {
+        "type": "git",
+        "url": "https://github.com/xmhwml/AI-cluster-co-creation-system.git",
+        "directory": "dsh-ai-room"
+      },
+      "engines": {
+        "dsh": "^0.3.0-rc.3"
+      },
+      "dsh": {
+        "bundle": {
+          "patch": "./cordis.patch.yml"
+        },
+        "client": {
+          "platform": "web",
+          "immediately": true,
+          "inject": [
+            "@deepseek-ai/dsh-client-ui-sidebar",
+            "@deepseek-ai/dsh-client-ui-workspace"
+          ]
+        }
+      },
+      "exports": {
+        ".": "./index.js",
+        "./client": "./client.js",
+        "./locale/*.json": "./locale/*.json",
+        "./icon": "./icon.svg",
+        "./package.json": "./package.json",
+        "./standalone/*": "./standalone/*"
+      },
+      "bin": {
+        "ai-room-mcp": "./standalone/mcp-server.mjs"
+      },
+      "files": [
+        "index.js",
+        "client.js",
+        "lib",
+        "standalone",
+        "cordis.patch.yml",
+        "locale/*.json",
+        "docs",
+        "icon.svg",
+        "README.md"
+      ],
+      "dependencies": {},
+      "dist": {
+        "tarball": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.2.11/releases/dsh-ai-room-1.2.11.tgz",
+        "integrity": "sha512-Q+qdFhSBjuIMppIr1/5XC0plZg1OF6iRPMmXZ28x+YWrZcGojnEtZVlxCyHaTAoRjsuDXjOxJxXaRoTkzmFHnw==",
+        "shasum": "b541f7d5294b959866b240b5e43e7cdd0f262c1d"
+      }
+    }
+  },
+  "time": {
+    "1.2.11": "2026-12-22T04:30:27.000Z",
+    "modified": "2026-12-22T04:30:27.000Z",
+    "created": "2026-12-22T04:15:46.000Z"
+  }
+}
