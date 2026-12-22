@@ -18,6 +18,8 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、四个权限选择器、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」，可读取类型仅在允许读文件选中人后出现，紧凑样式与短标签）+ 房间会话的原生风格聊天、空状态、作者小字（最小 React stub） | 26/26 |
 | `behavior-fixes-test.mjs` | 回复不重复 / 对等读取按人授权与整台电脑范围 / 额度用尽暂停注入与恢复 / 命令唤醒与承担token门控 / 对方 AI 输出缓存 / 旧布尔与旧单选值迁移 / 多选各个用户与唤醒目标解析 / 导入对话 / 对话列表同步 / 不自动新建对话 | 38/38 |
 | `tool-scope-test.mjs` | 房间工具只挂到房间会话 Agent；普通 Agent 不接收；离开房间时移除；重复同步幂等 | 6/6 |
+| `bridge-test.mjs` | 值班桥/外部 AI：命令唤醒判定（wake + bearToken）、上下文提示词、外部命令 stdin/stdout、MCP sampling 自动应答、standalone AI/用户消息区分 | 19/19 |
+| `mcp-sampling-e2e.mjs` | 端到端（需中继）：外部 MCP 客户端声明 sampling → 加入房间 → 被唤醒 → 自动用客户端模型回答并回房间 | 通过 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
 
 ## 手动联调脚本

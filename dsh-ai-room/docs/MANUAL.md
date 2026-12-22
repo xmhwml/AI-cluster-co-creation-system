@@ -101,7 +101,15 @@
 
 可选环境变量：`AI_ROOM_ROOT`（房间文件夹存放位置，默认 `~/ai-rooms-mcp`）、`AI_ROOM_NAME`（本端显示名，默认机器名）、`AI_ROOM_RELAY_HOST` / `AI_ROOM_RELAY_PORT`（中继服务器，默认 `broker.emqx.io:1883`）。
 
-配置好后，AI 会获得 15 个工具——**组员与房主能力齐全**（其他 AI 软件也能建房、审批、踢人）：
+**一句话安装（Windows）**：在 PowerShell 里运行
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi-mcp.ps1 | iex"
+```
+
+（或双击仓库根 `install-lingxi-mcp.cmd`。）脚本把 standalone 下载到 `%USERPROFILE%\.lingxi`，自动识别 Claude Desktop / Cursor / Cline 并写入 MCP 配置，没识别到就打印配置片段并保存到 `%USERPROFILE%\.lingxi\mcp-config.json`。运行环境优先用系统的 Node 18+；没装 Node 时会自动用词元工坊自带的运行环境（Electron 以 Node 模式运行）。
+
+配置好后，AI 会获得 16 个工具——**组员与房主能力齐全**（其他 AI 软件也能建房、审批、踢人）：
 
 | 工具 | 作用 |
 |---|---|
@@ -115,6 +123,16 @@
 | `room_toggle` | 设置本机权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`；值为 `none` / `all` / `members:<成员id,成员id>`，`readScope` 为 `workspace` / `computer`） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
+
+**外部 AI 被「唤醒对方AI」叫醒**：外部 AI 用 `room_join` 加入后默认「承担token=全选」（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：
+- 客户端支持 **MCP sampling**：MCP 服务器自动向客户端请求生成回答并发回房间（`AI_ROOM_SAMPLING=0` 可关闭）；
+- 任何命令行 AI：用**值班桥** `standalone/bridge.mjs` 常驻值班，被唤醒时把请求从 stdin 交给外部命令、把输出发回房间（AI 身份），工作目录是共享文件夹：
+
+```bash
+node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <密码> --name "Claude" --cmd "claude -p"
+```
+
+常用参数：`--cmd`（外部 AI 命令，prompt 走 stdin）、`--allow`（承担token，默认 all）、`--allow-read`（允许读文件，默认 none）、`--read-scope workspace|computer`、`--timeout`（秒，默认 180）、`--poll`（毫秒）。示例命令：`claude -p`、`codex exec -`、`ollama run llama3`。运行后在词元工坊灵犀面板同意它加入即可。
 
 ### 命令行 CLI（可选）
 

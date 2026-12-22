@@ -19,22 +19,31 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.3.4.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.3.4.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.4.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.4.0.tgz`）
 
-拿到 `灵犀插件-v1.3.4.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.3.4.tgz`
+拿到 `灵犀插件-v1.4.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.4.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.3.4.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.4.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
 
-### 方式 C：让其他 AI 软件进房间（MCP，无需词元工坊）
-`standalone/mcp-server.mjs` 是零依赖的 MCP 服务器，任何支持 MCP 的 AI（Claude Desktop、Cursor、Cline、Cherry Studio…）都能用它进房间——**组员与房主能力齐全**（建房、审批、踢人都可以由 AI 完成）：
+### 方式 C：让其他 AI 软件进房间（MCP / 值班桥，无需词元工坊）
+
+**一句话安装（Windows 推荐）**：在 PowerShell 里运行
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi-mcp.ps1 | iex"
+```
+
+（或双击仓库根 `install-lingxi-mcp.cmd`。）脚本会把 standalone 下载到 `%USERPROFILE%\.lingxi`，自动识别 Claude Desktop / Cursor / Cline 并写入 MCP 配置；没识别到就打印配置片段，同时保存一份在 `%USERPROFILE%\.lingxi\mcp-config.json`。运行环境优先用系统的 Node 18+；没装 Node 时会自动用词元工坊自带的运行环境（Electron 以 Node 模式运行）。
+
+手动配置（macOS/Linux 或其它 MCP 客户端）：把 `dsh-ai-room` 文件夹放到任意位置，配置：
 
 ```json
 {
@@ -67,6 +76,15 @@ AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页
 典型流程（AI 当房主）：`room_create` → 把房号密码告诉对方 → `room_status` 看到 pending → `room_approve` → `room_messages` 收发协作。
 
 也有零依赖命令行 CLI（同一目录 `standalone/cli.mjs`）：`node cli.mjs create|join|send|messages|approve|reject|kick|invite|leave ...`
+
+**让外部 AI 被房间里的「唤醒对方AI」叫醒**：
+- 外部 AI 用 `room_join` 加入后默认把「承担token」设为全选（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：
+  - **MCP sampling**：如果你的 MCP 客户端声明支持 sampling（`initialize` 带 `capabilities.sampling`），MCP 服务器会自动向客户端请求生成回答并发回房间，无需额外配置（`AI_ROOM_SAMPLING=0` 可关闭）。
+  - **值班桥（任何命令行 AI 都行）**：`standalone/bridge.mjs` 常驻值班，被唤醒时把请求从 stdin 交给外部 AI 命令，再把输出发回房间（AI 身份），工作目录就是共享文件夹：
+    ```bash
+    node "<解压目录>/dsh-ai-room/standalone/bridge.mjs" --room <房号> --password <密码> --name "Claude" --cmd "claude -p"
+    ```
+    示例命令：`claude -p`、`codex exec -`、`ollama run llama3`；`--allow`/`--allow-read`/`--read-scope` 可调权限（默认 `bearToken=all`、`allowPeerRead=none`、`readScope=workspace`）。运行后在词元工坊灵犀面板同意它加入即可。
 
 ### 方式 D：插件市场「发现 / Discover」（推荐给朋友）
 > **为什么朋友搜不到**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页的搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源（下面有自动脚本）。

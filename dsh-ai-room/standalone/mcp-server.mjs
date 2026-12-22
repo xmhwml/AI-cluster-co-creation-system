@@ -7,13 +7,18 @@
  */
 
 import { createRuntime } from './room-runtime.mjs'
+import { createSamplingBridge } from '../lib/sampling-bridge.js'
 
+let sampler = null
 const runtime = createRuntime({
   root: process.env.AI_ROOM_ROOT,
   memberName: process.env.AI_ROOM_NAME,
   relayHost: process.env.AI_ROOM_RELAY_HOST,
   relayPort: process.env.AI_ROOM_RELAY_PORT ? Number(process.env.AI_ROOM_RELAY_PORT) : undefined,
+  // 客户端声明支持 MCP sampling 时：被命令唤醒后自动用客户端模型生成回答并回房间。
+  onRoomMessage: (room, msg) => { if (sampler) sampler.onRoomMessage(room, msg) },
 })
+sampler = createSamplingBridge({ runtime, write: message => write(message), enabled: process.env.AI_ROOM_SAMPLING !== '0' })
 
 const toolDefs = [
   { name: 'room_create', description: '创建灵犀房间（随机房号，可设强密码），与房间内其他电脑/其他 AI 共用对话与文件', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '可留空自动生成' }, password: { type: 'string' }, name: { type: 'string' } } } },
@@ -42,11 +47,14 @@ async function callTool(name, args = {}) {
   switch (name) {
     case 'room_create': {
       const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
+      runtime.toggle(room.id, 'bearToken', 'all')
       return textResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`)
     }
     case 'room_join': {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
-      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。`)
+      // 外部 AI 默认允许被房间成员「唤醒对方AI」命令唤醒（承担token=全选）；可用 room_toggle 改回 none。
+      runtime.toggle(room.id, 'bearToken', 'all')
+      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。`)
     }
     case 'room_status': {
       const rooms = runtime.status()
@@ -156,9 +164,11 @@ process.stdin.on('end', () => { runtime.stop(); process.exit(0) })
 async function handleLine(line) {
   let message
   try { message = JSON.parse(line) } catch { return }
+  if (sampler && sampler.handleResponse(message)) return
   const { id, method, params } = message
   if (method === 'initialize') {
-    write({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'lingxi-ai-room', version: '1.1.0' } } })
+    sampler.noteCapabilities(params)
+    write({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'lingxi-ai-room', version: '1.4.0' } } })
     return
   }
   if (method === 'notifications/initialized' || String(method).startsWith('notifications/')) return

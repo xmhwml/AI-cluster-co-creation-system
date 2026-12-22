@@ -155,7 +155,10 @@ export function createRuntime(options = {}) {
           return
         }
         if (msg.kind === 'member' && msg.event === 'join' && msg.member?.id && room.ownerId && senderId === room.ownerId) room.approvedMembers.add(msg.member.id)
-        hub.ingest(room, msg)
+        // 入站消息统一标记为 remote（发送方本地视角是 local），供界面显示与唤醒判定使用。
+        const inbound = msg.from ? { ...msg, from: { ...msg.from, side: 'remote' } } : msg
+        hub.ingest(room, inbound)
+        try { options.onRoomMessage?.(room, inbound) } catch { /* 回调异常不影响收消息 */ }
       } catch (error) { ctx.logger().error('ingest failed', error?.message || error) }
     },
     onMemberState: () => {},
@@ -261,17 +264,17 @@ export function createRuntime(options = {}) {
       sendState(room)
       return toggles
     },
-    /** 发一条本机消息进房间（对全体成员广播并落盘）。 */
-    send(roomId, text, kind = 'chat', senderName) {
+    /** 发一条本机消息进房间（对全体成员广播并落盘）。senderKind: 'user' 本机用户发言 / 'ai' 本机 AI 回答。 */
+    send(roomId, text, kind = 'chat', senderName, senderKind = 'user') {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
       if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发言')
       if (room.kicked) throw new Error('已被房主移出房间')
-      const wake = kind === 'chat' ? selectorTargetIds(room.toggles(config).wake, room.members.values(), hub.memberId) : []
+      const wake = kind === 'chat' && senderKind === 'user' ? selectorTargetIds(room.toggles(config).wake, room.members.values(), hub.memberId) : []
       return hub.broadcast(room, {
         id: 'mcp-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(),
         ts: Date.now(),
-        from: { id: hub.memberId, name: senderName || runtime.displayName, kind: 'user', side: 'local' },
+        from: { id: hub.memberId, name: senderName || runtime.displayName, kind: senderKind, side: 'local' },
         kind, text,
         ...(wake.length ? { wake } : {}),
       }, sendRemote)
