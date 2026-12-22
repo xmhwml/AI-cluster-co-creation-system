@@ -22,7 +22,7 @@
 | `file-sync.js` | 房间共享文件夹 `fs.watch` 同步（防抖、分块拉取、冲突留 `.conflict-<ts>`） |
 | `tools.js` | `room_manage`（create/join/invite/status/leave/toggle/bind/new_session/set_primary/approve/reject/kick/handover/read_handover）与 `room_peer_files` |
 | `peer-files.js` | 对等文件读取：仅限房间共享文件夹校验、结果落 `.from/`、审计消息 |
-| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）与 `conversation.hero.frame`（房间会话里用彩色聊天顶替默认消息流：只显示本对话的记录、生成/读取交接单） |
+| `client.js` | 浏览器端插件：注册 `sidebar.panellist` 图标、`main` 面板（建房/加入/房间卡片/对话管理/审批/成员/开关/复制房号密码）、`conversation.hero.frame`（房间会话的「对话」视图用原生风格聊天顶替默认消息流：只显示本对话的记录；其他视图保持原样）与 `conversation.session.header.actions`（在对话标题栏提供「生成/读取交接单」） |
 | `standalone/` | 零 DSH 依赖的运行时装机：`room-runtime.mjs`（复用 room-core/relay/file-sync）、`mcp-server.mjs`（15 个 MCP 工具，让其他 AI 软件也能当组员/房主）、`cli.mjs` |
 
 ## 数据与存储

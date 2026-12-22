@@ -1,6 +1,6 @@
 {
   "name": "dsh-ai-room",
-  "version": "1.2.11",
+  "version": "1.2.12",
   "license": "MIT",
   "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
   "repository": {
@@ -43,6 +43,9 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives/client"
       ]
     }
   }

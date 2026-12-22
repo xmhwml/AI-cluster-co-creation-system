@@ -4,12 +4,25 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    // 复用 DSH 自己的 Markdown 气泡/状态点，让房间聊天和原生态聊天保持一致；宿主没提供时退回纯文本。
+    let uiPrimitives = null
+    try { uiPrimitives = require('@deepseek-ai/dsh-client-ui-primitives/client') } catch { uiPrimitives = null }
+    const MarkdownText = uiPrimitives && uiPrimitives.MarkdownText ? uiPrimitives.MarkdownText : null
+    const UserMessageBubble = uiPrimitives && uiPrimitives.UserMessageBubble ? uiPrimitives.UserMessageBubble : null
+    const StateDot = uiPrimitives && uiPrimitives.StateDot ? uiPrimitives.StateDot : null
+    const MARKDOWN_LABELS = {
+      code: {
+        copyLabel: '复制', copiedLabel: '已复制',
+        toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '取消换行' },
+      },
+      footnotes: '脚注',
+    }
 
     const PANEL_ID = 'ai-room'
     const API = '/ai-room-ui'
     const BRAND = '灵犀'
     const SUBTITLE = '多机 AI 协作 · 心有灵犀 · 共用对话与文件'
-const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
+    const ACCENT = 'var(--dsw-alias-color-primary, #5b7cfa)'
 const BORDER = 'var(--dsw-alias-color-border-secondary, #e3e3ea)'
 const LATEST_TGZ_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz'
 const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/dsh-ai-room/market/index.json'
@@ -90,10 +103,19 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return t
     }
 
-    /** 房间聊天视图：用户气泡靠右 + 名字在右上角；AI 气泡靠左；同成员与其 AI 同色。 */
-    function RoomChat({ messages, memberId, embedded = false, fill = false, hasMore = false, onLoadMore = null, loadingMore = false, emptyText = '' }) {
+    /** 作者小字：只用成员色的小圆点区分人，文字和字号沿用 DSH 原生样式。 */
+    function AuthorLine({ name, isAi, color, time }) {
+      return h('div', { title: time || '', style: { display: 'flex', alignItems: 'center', gap: 6, maxWidth: '100%', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(18px + var(--dsh-content-font-delta-secondary, 0px))' } },
+        h('span', { 'aria-hidden': true, style: { width: 6, height: 6, borderRadius: '50%', background: color.text, flexShrink: 0 } }),
+        h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, name + (isAi ? ' 的 AI' : '')))
+    }
+
+    /**
+     * 房间聊天：视觉沿用 DSH 原生聊天——用户右侧浅色气泡、AI 左侧 Markdown（无气泡）、
+     * 原生分隔线/状态行/回到最新按钮。只显示当前对话自己的记录。
+     */
+    function RoomChat({ messages, memberId, showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '', emptyAction = null }) {
       const list = Array.isArray(messages) ? messages : []
-      const [expanded, setExpanded] = React.useState({})
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
       const scrollStateRef = React.useRef({ initialized: false })
@@ -107,7 +129,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           el.scrollTop = el.scrollHeight
           setAtBottom(true)
         }
-      }, [list.length])
+      }, [list.length, running, quotaOk])
       React.useEffect(() => {
         const el = listRef.current
         if (!el) return undefined
@@ -127,58 +149,105 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       }
       const rows = []
       let lastDay = ''
+      // 有人（含当前离线成员）发过言就显示作者小字，这样离线成员的历史消息也知道是谁说的；
+      // 只有自己的房间则保持 DSH 原生的一人一 AI 简洁样式。
+      const showAuthorNames = showAuthors || list.some(m => {
+        const f = m && m.from ? m.from : {}
+        return f.kind !== 'system' && f.id && f.id !== memberId
+      })
       list.forEach((m, idx) => {
         const from = m.from || {}
-        const time = m.ts ? new Date(m.ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
+        const fullTime = m.ts ? new Date(m.ts).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
         const day = dayLabel(m.ts)
         if (day && day !== lastDay) {
           lastDay = day
-          rows.push(h('div', { key: 'day-' + day + '-' + idx, style: { display: 'flex', justifyContent: 'center', padding: '2px 0' } },
-            h('span', { style: { ...hintStyle, fontSize: 10, padding: '1px 10px', borderRadius: 9, background: 'rgba(127,127,127,.12)' } }, day)))
+          rows.push(h('div', { key: 'day-' + day + '-' + idx, style: { display: 'flex', alignItems: 'center', gap: 12, padding: '2px 0 8px' } },
+            h('span', { 'aria-hidden': true, style: { flex: '1 1 0', minWidth: 16, borderTop: '0.5px solid var(--dsw-alias-border-l2)' } }),
+            h('span', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', whiteSpace: 'nowrap' } }, day),
+            h('span', { 'aria-hidden': true, style: { flex: '1 1 0', minWidth: 16, borderTop: '0.5px solid var(--dsw-alias-border-l2)' } })))
         }
         if (from.kind === 'system') {
-          rows.push(h('div', { key: 'sys-' + (m.seq || m.ts || idx), style: { display: 'flex', justifyContent: 'center' } },
-            h('span', { style: { ...hintStyle, fontSize: 11, textAlign: 'center', background: 'rgba(127,127,127,.10)', borderRadius: 8, padding: '2px 8px' } }, (from.name || '系统') + '：' + m.text)))
+          rows.push(h('div', { key: 'sys-' + (m.seq || m.ts || idx), title: m.text || '', style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))' } },
+            h('span', { 'aria-hidden': true, style: { width: 4, height: 4, borderRadius: '50%', background: 'var(--dsw-alias-label-caption)', flexShrink: 0 } }),
+            h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (from.name || '系统') + '：' + m.text)))
           return
         }
         const isAi = from.kind === 'ai'
         const c = colorForMember(from.id, memberId)
         const key = 'm-' + (m.seq || m.ts || idx)
         const fullText = collapseRepeatedText(m.text)
-        const longText = fullText.length > 800
-        const shownText = longText && !expanded[key] ? fullText.slice(0, 800) + '…' : fullText
-        rows.push(h('div', { key, style: { display: 'flex', justifyContent: isAi ? 'flex-start' : 'flex-end' } },
-          h('div', { style: { maxWidth: '82%', padding: '7px 10px', borderRadius: 12, background: c.bg, border: '1px solid ' + c.border } },
-            h('div', { style: { fontSize: 11, fontWeight: 700, color: c.text, marginBottom: 3, textAlign: isAi ? 'left' : 'right' } },
-              (from.name || '对方') + (isAi ? ' 的 AI' : '') + (time ? ' · ' + time : '')),
-            h('div', { style: { fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, shownText),
-            longText
-              ? h('button', { style: { ...smallButton, marginTop: 4, padding: '2px 8px', fontSize: 11 }, onClick: () => setExpanded(prev => ({ ...prev, [key]: !prev[key] })) }, expanded[key] ? '收起' : '展开全文')
-              : null)))
+        const prev = list[idx - 1]
+        const prevFrom = prev ? (prev.from || {}) : null
+        const sameAuthor = !!(prevFrom && prevFrom.kind === from.kind && prevFrom.id === from.id)
+        const localUser = !isAi && from.id === memberId
+        const showAuthor = showAuthorNames && !sameAuthor && (isAi || !localUser)
+        if (isAi) {
+          const body = MarkdownText
+            ? h(MarkdownText, { text: fullText, labels: MARKDOWN_LABELS, variant: 'body' })
+            : h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
+          rows.push(h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } },
+            showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: true, color: c, time: fullTime }) : null,
+            h('div', { style: { minWidth: 0, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } }, body)))
+        } else {
+          const bubble = UserMessageBubble
+            ? h(UserMessageBubble, { 'data-message-bubble': '', style: { maxWidth: '100%' } }, fullText)
+            : h('div', { style: { maxWidth: '100%', background: 'var(--dsw-specific-bubble, rgba(127,127,127,.12))', borderRadius: 'var(--dsw-radius-xl, 16px)', padding: '10px 16px', fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(22px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
+          rows.push(h('div', { key, title: fullTime, style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, minWidth: 0 } },
+            showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: false, color: c, time: fullTime }) : null,
+            h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, minWidth: 0, maxWidth: 'min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%)' } }, bubble)))
+        }
       })
-      const listNode = h('div', { ref: listRef, style: fill
-        ? { display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }
-        : { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: embedded ? 240 : 320, overflowY: 'auto', paddingRight: 2 } },
+      if (quotaOk === false) {
+        rows.push(h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 6, color: 'var(--dsw-alias-state-warn-primary, #b45309)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))' } },
+          h('span', { 'aria-hidden': true, style: { width: 6, height: 6, marginTop: 9, borderRadius: '50%', background: 'currentColor', flexShrink: 0 } }),
+          h('span', { style: { minWidth: 0 } }, '本机额度暂时用尽：房间消息已暂停注入 AI；恢复后在本对话发一条消息即可自动补上。')))
+      }
+      if (running) {
+        rows.push(h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minHeight: 28, color: 'var(--dsw-alias-label-deep-diving, var(--dsw-alias-label-tertiary))', fontSize: 'calc(var(--dsh-content-font-size, 14px) - 2px)', lineHeight: 'calc(22px + var(--dsh-content-font-delta, 0px))', userSelect: 'none' } },
+          StateDot ? h(StateDot, { state: 'ongoing', size: 14 }) : h('span', { className: 'lingxi-running-dot', 'aria-hidden': true }),
+          h('span', null, 'AI 正在回复…')))
+      }
+      if (list.length === 0) {
+        rows.push(h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '48px 12px', textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))' } },
+          emptyRoom ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-caption)' } }, emptyRoom) : null,
+          h('div', null, emptyTitle || '这个对话还没有消息'),
+          emptyHint ? h('div', { style: { fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(20px + var(--dsh-content-font-delta-secondary, 0px))', maxWidth: 420 } }, emptyHint) : null,
+          emptyAction ? h('div', { style: { marginTop: 6 } }, emptyAction) : null))
+      }
+      const column = h('div', { style: { width: '100%', maxWidth: 'var(--dsh-chat-content-width, 880px)', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 } },
         hasMore && onLoadMore
-          ? h('div', { style: { display: 'flex', justifyContent: 'center', paddingBottom: 2 } },
-              h('button', { style: smallButton, disabled: loadingMore, onClick: onLoadMore }, loadingMore ? '加载中…' : '加载更早的消息'))
+          ? h('div', { style: { display: 'flex', justifyContent: 'center' } },
+              h('button', {
+                type: 'button', disabled: loadingMore, onClick: onLoadMore,
+                style: { display: 'grid', lineHeight: '18px', whiteSpace: 'nowrap', border: 'none', borderRadius: 'var(--dsw-radius-sm)', padding: '4px 12px', fontSize: 12, color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-interactive-bg-hover-solid)', cursor: 'pointer', opacity: loadingMore ? 0.6 : 1 },
+              }, loadingMore ? '加载中…' : '加载更早的消息'))
           : null,
         ...rows)
-      const contentNode = h('div', { style: fill
-        ? { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
-        : { position: 'relative', display: 'flex', flexDirection: 'column' } },
-        listNode,
-        !atBottom && list.length > 0
-          ? h('button', {
-              style: { ...smallButton, position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', background: 'var(--dsw-alias-color-bg-primary, #fff)' },
-              onClick: () => { const el = listRef.current; if (el) { el.scrollTop = el.scrollHeight; setAtBottom(true) } },
-            }, '↓ 新消息')
-          : null)
-      if (embedded) return list.length === 0 ? h('div', { style: { ...hintStyle, padding: '14px 4px' } }, emptyText || '还没有消息') : contentNode
-      return h('div', { style: { marginTop: 12, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-tertiary, rgba(127,127,127,.04))' } },
-        h('div', { style: { ...sectionTitleStyle, marginBottom: 8 } }, '房间聊天'),
-        list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : null,
-        contentNode)
+      const listNode = h('div', {
+        ref: listRef,
+        style: {
+          flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto',
+          marginRight: 2, scrollbarGutter: 'stable',
+          paddingTop: 16, paddingBottom: 16,
+          paddingLeft: 'calc(var(--dsh-composer-side-clearance, 16px) + 16px)',
+          paddingRight: 'calc(var(--dsh-composer-side-clearance, 16px) + 16px + var(--dsh-chat-end-inset, 0px))',
+          boxSizing: 'border-box',
+        },
+      }, column)
+      const jump = !atBottom && list.length > 0
+        ? h('button', {
+            type: 'button', title: '回到最新消息', 'aria-label': '回到最新消息',
+            onClick: () => { const el = listRef.current; if (el) { el.scrollTop = el.scrollHeight; setAtBottom(true) } },
+            style: {
+              position: 'absolute', bottom: 16,
+              right: 'max(calc(var(--dsh-composer-side-clearance, 16px) + 16px), calc((100% - var(--dsh-chat-content-width, 880px)) / 2))',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, padding: 0, border: 0, borderRadius: '100px',
+              color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-button-floating-fill, var(--dsw-alias-interactive-bg-hover-solid))',
+              boxShadow: 'var(--dsw-elevation-panel, 0 4px 16px rgba(0,0,0,.12))', cursor: 'pointer', zIndex: 8,
+            },
+          }, h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M12 5v14M6 13l6 6 6-6' })))
+        : null
+      return h('div', { style: { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } }, listNode, jump)
     }
 
     const pageStyle = { padding: '20px 22px 36px', width: '100%', fontFamily: 'inherit', color: TEXT, height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', minHeight: 0 }
@@ -215,14 +284,55 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.ai-room-chat-frame [data-conversation-scroll] { flex: 0 0 auto !important; height: auto !important; max-height: none !important; overflow: visible !important; display: flex !important; flex-direction: column !important; }',
       '.ai-room-chat-frame [data-conversation-scroll] > *:not([data-composer-seat]) { display: none !important; }',
       '.ai-room-chat-frame [data-composer-seat] { position: static !important; }',
-      '.ai-room-chat-frame [data-conversation-scroll] { padding-left: 0 !important; padding-right: 0 !important; }',
       // 房间会话里把 DSH 空白会话的大标题（“词元成花, It Works”）和工区选择行也藏掉，只留下输入框。
       '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] > *:not(:last-child) { display: none !important; }',
       '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] { padding-bottom: 0 !important; }',
+      '@keyframes lingxi-pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }',
+      '.lingxi-running-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; animation: lingxi-pulse 1.1s ease-in-out infinite; }',
+      '.lingxi-empty-action:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.12)) !important; }',
     ].join('\n')
+
+    /** 原生会话标题栏里的「生成/读取交接单」按钮（只在房间会话中出现；空白会话由聊天区的按钮兜底）。 */
+    function HandoverActions({ sessionId }) {
+      const [state, setState] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
+      React.useEffect(() => {
+        let cancelled = false
+        api('/state').then(st => { if (!cancelled) setState(st) }).catch(() => {})
+        const onState = ev => { if (!cancelled && ev && ev.detail) setState(ev.detail) }
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('lingxi:room-state', onState)
+        return () => {
+          cancelled = true
+          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('lingxi:room-state', onState)
+        }
+      }, [])
+      const room = state && Array.isArray(state.rooms)
+        ? state.rooms.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
+        : null
+      if (!room || !sessionId) return null
+      const exists = !!(room.handover && room.handover.exists)
+      const notify = text => {
+        if (typeof window !== 'undefined' && window.dispatchEvent) {
+          window.dispatchEvent(new CustomEvent('lingxi:notice', { detail: { text } }))
+        }
+      }
+      const act = action => {
+        if (busy) return
+        setBusy(true)
+        api('/handover', { roomId: room.roomId, action, sessionId })
+          .then(v => notify(action === 'generate' ? '已让 AI 整理交接单（写入 ' + (v.file || '交接单.md') + '）…' : '已让 AI 读取交接单…'))
+          .catch(e => notify('操作失败：' + e.message))
+          .finally(() => setBusy(false))
+      }
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 2, marginLeft: 4 } },
+        h('style', null, '.lingxi-hd-btn{height:26px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:26px;white-space:nowrap;cursor:pointer}.lingxi-hd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.lingxi-hd-btn:disabled{opacity:.45;cursor:default}'),
+        h('button', { type: 'button', className: 'lingxi-hd-btn', disabled: busy, title: '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md', onClick: () => act('generate') }, '生成交接单'),
+        h('button', { type: 'button', className: 'lingxi-hd-btn', disabled: busy || !exists, title: exists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => act('read') }, '读取交接单'))
+    }
 
     function RoomFrame({ children }) {
       const rootRef = React.useRef(null)
+      const noticeTimerRef = React.useRef(null)
       const [sessionId, setSessionId] = React.useState('')
       const [room, setRoom] = React.useState(null)
       const [memberId, setMemberId] = React.useState('')
@@ -231,14 +341,39 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [sessionHasMore, setSessionHasMore] = React.useState(false)
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [notice, setNotice] = React.useState('')
-      const [busy, setBusy] = React.useState(false)
       const [sessionRunning, setSessionRunning] = React.useState(false)
+      const [isChatView, setIsChatView] = React.useState(true)
+      React.useEffect(() => {
+        const onNotice = ev => {
+          const text = ev && ev.detail && ev.detail.text
+          if (!text) return
+          setNotice(text)
+          if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+          noticeTimerRef.current = setTimeout(() => { setNotice(''); noticeTimerRef.current = null }, 6000)
+        }
+        if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('lingxi:notice', onNotice)
+        return () => {
+          if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('lingxi:notice', onNotice)
+          if (noticeTimerRef.current) { clearTimeout(noticeTimerRef.current); noticeTimerRef.current = null }
+        }
+      }, [])
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
           const el = rootRef.current && rootRef.current.closest ? rootRef.current.closest('[data-conversation-session]') : null
           const next = el ? (el.getAttribute('data-conversation-session') || '') : ''
           setSessionId(prev => (prev === next ? prev : next))
+          // 只顶替“对话”视图；切到“轨迹”等其他视图时把原生内容放回去。
+          const scroller = rootRef.current && rootRef.current.querySelector ? rootRef.current.querySelector('[data-conversation-scroll]') : null
+          let chatActive = true
+          if (scroller) {
+            const seat = scroller.querySelector('[data-composer-seat]')
+            let hasView = false
+            for (const child of scroller.children) { if (child !== seat) { hasView = true; break } }
+            // 空白对话不渲染任何 view，此时仍按“对话”处理；有 view 时只认带 data-chat-flow 的 Chat 视图。
+            chatActive = !hasView || !!scroller.querySelector('[data-chat-flow]')
+          }
+          setIsChatView(prev => (prev === chatActive ? prev : chatActive))
         }
         read()
         const timer = setInterval(read, 400)
@@ -260,6 +395,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             const found = rows.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
             setMemberId(st.memberId || '')
             setRoom(found || null)
+            if (typeof window !== 'undefined' && window.dispatchEvent) {
+              window.dispatchEvent(new CustomEvent('lingxi:room-state', { detail: st }))
+            }
           }).catch(() => {})
         }
         loadState()
@@ -300,39 +438,41 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           .catch(() => {})
           .finally(() => setLoadingOlder(false))
       }
-      const runHandover = action => {
-        if (!room || busy) return
-        setBusy(true)
-        api('/handover', { roomId: room.roomId, action, sessionId })
-          .then(v => { setNotice(action === 'generate' ? '已让 AI 整理交接单（写入 ' + (v.file || '交接单.md') + '）…' : '已让 AI 读取交接单…') })
+      const readFromEmpty = () => {
+        if (!room || !sessionId) return
+        setNotice('已让 AI 读取交接单…')
+        api('/handover', { roomId: room.roomId, action: 'read', sessionId })
+          .then(() => setNotice('已让 AI 读取交接单…'))
           .catch(e => setNotice('操作失败：' + e.message))
-          .finally(() => setBusy(false))
       }
-      if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
+      if (!room || !isChatView) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
       const handoverExists = !!(room.handover && room.handover.exists)
-      const canGenerate = sessionOlder.length + sessionLatest.length > 0
-      return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0', width: '100%', maxWidth: 'calc(var(--dsh-chat-content-width, 880px) + 32px)', margin: '0 auto' } },
+      const emptyAction = handoverExists
+        ? h('button', {
+            type: 'button', className: 'lingxi-empty-action',
+            onClick: readFromEmpty,
+            style: { height: 32, padding: '0 14px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 'var(--dsw-radius-md)', background: 'var(--dsw-alias-button-elevated-fill, var(--dsw-alias-interactive-bg-hover-solid))', color: 'var(--dsw-alias-label-primary)', fontSize: 13, cursor: 'pointer' },
+          }, '读取交接单')
+        : null
+      return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', width: '100%' } },
         h('style', null, ROOM_FRAME_CSS),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 2px 8px', flexShrink: 0, flexWrap: 'wrap' } },
-          h('span', { style: { fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 } },
-            h('span', { title: room.relay ? '公网中继已连接' : '中继连接中…', style: { width: 7, height: 7, borderRadius: '50%', background: room.relay ? '#34c77b' : '#d97706', flexShrink: 0 } }),
-            '灵犀 ' + room.roomId,
-            h('span', { style: hintStyle }, (room.members ? room.members.length : 0) + ' 人'),
-            sessionId === room.localSessionId ? h('span', { style: { ...chipAccentStyle, fontSize: 10, padding: '1px 6px' } }, '接收房间消息') : null,
-            room.quotaOk === false ? h('span', { style: { ...chipStyle, fontSize: 10, padding: '1px 6px', color: '#b45309', borderColor: 'rgba(217,119,6,.4)' } }, '额度不足 · 已暂停注入') : null),
-          h('span', { style: { flex: 1, minWidth: 4 } }),
-          h('button', { style: { ...smallButton, opacity: canGenerate ? 1 : 0.45 }, disabled: busy || !canGenerate, title: canGenerate ? '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md' : '当前对话还没有消息，无法生成交接单', onClick: () => runHandover('generate') }, '生成交接单'),
-          h('button', { style: { ...smallButton, opacity: handoverExists ? 1 : 0.45 }, disabled: busy || !handoverExists, title: handoverExists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => runHandover('read') }, '读取交接单')),
-        (notice || sessionRunning)
-          ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } },
-              notice || '', sessionRunning ? (notice ? ' · ' : '') + 'AI 正在回复…' : '')
-          : null,
-        h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+        h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
           h(RoomChat, {
             key: 'session-' + sessionId,
-            messages, memberId, embedded: true, fill: true, hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
-            emptyText: '这个对话还没有消息——在下方输入框说句话开始吧' + (handoverExists ? '；需要延续之前的进展，点上方「读取交接单」' : '；结束旧对话时可点「生成交接单」，到新对话再点「读取交接单」'),
+            messages, memberId,
+            showAuthors: Array.isArray(room.members) && room.members.length > 1,
+            running: sessionRunning, quotaOk: room.quotaOk !== false,
+            hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
+            emptyRoom: '灵犀 ' + room.roomId + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
+            emptyTitle: '这个对话还没有消息',
+            emptyHint: handoverExists
+              ? '需要延续之前的进展？先读取共享文件夹里的交接单。'
+              : '在下方输入框说句话开始吧；开始后顶部会出现「生成交接单 / 读取交接单」。',
+            emptyAction,
           })),
+        notice
+          ? h('div', { style: { flexShrink: 0, textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size-secondary, 13px)', lineHeight: 'calc(18px + var(--dsh-content-font-delta-secondary, 0px))', padding: '4px 16px 0' } }, notice)
+          : null,
         h('div', { style: { flexShrink: 0 } }, children))
     }
 
@@ -705,6 +845,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
           name: 'conversation.hero.frame', id: 'ai-room-chat-frame', order: 1000,
         }, RoomFrame))
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+          name: 'conversation.session.header.actions', id: 'ai-room-handover', order: 30,
+        }, HandoverActions))
       },
     }
   },
