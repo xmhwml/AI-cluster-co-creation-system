@@ -187,7 +187,7 @@ try {
   const permText = texts.join(' ')
   check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('无') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
   const chipLabels = () => hostNodes.filter(n => n.type === 'button' && String(n.props?.className || '').includes('lx-perm-chip')).map(n => nodeText(n))
-  check('read scope selector is hidden while no peer is allowed to read files', chipLabels().length === 3 && !chipLabels().some(t => t.includes('可读取类型')), JSON.stringify(chipLabels()))
+  check('read scope selector is hidden while no peer is allowed to read files', chipLabels().length === 3 && !chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
   const readRoom = { ...composerRoom, toggles: { ...composerRoom.toggles, allowPeerRead: 'members:m-peer', readScope: 'workspace' } }
   beginHooks([readRoom])
   texts = []
@@ -196,7 +196,7 @@ try {
   walk(readTree)
   const readText = texts.join(' ')
   check('read scope selector appears once a peer is allowed to read files', readText.includes('可读取类型') && readText.includes('共享工作区') && readText.includes('整台电脑'), readText.slice(0, 700))
-  check('read scope chip is shown after a peer is allowed to read files', chipLabels().length === 4 && chipLabels().some(t => t.includes('可读取类型')), JSON.stringify(chipLabels()))
+  check('read scope chip is shown after a peer is allowed to read files', chipLabels().length === 4 && chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
   // 房间里只有自己且选的是「全选」时，只能有一个「当前」（不能「无」和「全选」同时标当前）
   const soloRoom = {
     roomId: 'SOLOROOM12', name: '', myMemberId: 'm-me',

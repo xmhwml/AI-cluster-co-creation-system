@@ -475,13 +475,13 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
 
     /** 权限选择器（输入框工具行 + 面板房间详情共用）样式：走 DSH 主题 token。 */
     const PERM_CSS = `
-      .lx-perm-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-      .lx-perm-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; max-width: 240px; height: 28px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #555); font: inherit; font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+      .lx-perm-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+      .lx-perm-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 3px; max-width: 200px; height: 24px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, .1)); border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary, #555); font: inherit; font-size: 11px; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
       .lx-perm-chip:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .08)); border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, .16)); color: var(--dsw-alias-label-primary, inherit); }
       .lx-perm-chip:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
-      .lx-perm-chip-name { color: var(--dsw-alias-label-tertiary, #666); }
-      .lx-perm-chip-val { color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; }
-      .lx-perm-chip-caret { flex-shrink: 0; width: 6px; height: 6px; margin-left: 1px; border-right: 1.5px solid var(--dsw-alias-label-tertiary, #666); border-bottom: 1.5px solid var(--dsw-alias-label-tertiary, #666); transform: rotate(45deg); }
+      .lx-perm-chip-name { flex: none; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-perm-chip-val { min-width: 0; color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; }
+      .lx-perm-chip-caret { flex-shrink: 0; width: 5px; height: 5px; margin-left: 1px; border-right: 1.5px solid var(--dsw-alias-label-tertiary, #666); border-bottom: 1.5px solid var(--dsw-alias-label-tertiary, #666); transform: rotate(45deg); }
       .lx-perm-opt { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .06)); border-radius: 10px; background: transparent; color: var(--dsw-alias-label-primary, inherit); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
       .lx-perm-opt:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .06)); }
       .lx-perm-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 55%, transparent); outline-offset: 2px; }
@@ -516,18 +516,22 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     const PERM_SPECS = {
       wake: {
         name: '唤醒对方AI',
+        short: '唤醒AI',
         desc: '发送消息时，唤醒哪些对方 AI 来处理这条消息。默认无：只同步显示，不唤醒对方 AI；「各个用户」可多选，选谁就对谁生效。',
       },
       bearToken: {
         name: '承担token',
+        short: '承担token',
         desc: '允许哪些对方 AI 的命令唤醒本机 AI，由你承担这些调用的 token 消耗。「各个用户」可多选，选谁就对谁生效。',
       },
       allowPeerRead: {
         name: '允许读文件',
+        short: '读文件',
         desc: '允许哪些对方 AI 读取本机文件；可读取的范围由「可读取类型」决定。「各个用户」可多选，选谁就对谁生效。',
       },
       readScope: {
         name: '可读取类型',
+        short: '读取范围',
         desc: '对方读取文件的范围：仅共享工作区（房间共享文件夹），或整台电脑的全部文件。',
       },
     }
@@ -620,7 +624,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           title: PERM_SPECS[key].name + '：' + permValueLabel(key, t[key], peers),
           onClick: () => openDialog(dialogId(key)),
         },
-          h('span', { className: 'lx-perm-chip-name' }, PERM_SPECS[key].name),
+          h('span', { className: 'lx-perm-chip-name' }, PERM_SPECS[key].short || PERM_SPECS[key].name),
           h('span', { className: 'lx-perm-chip-val' }, permValueLabel(key, t[key], peers)),
           h('span', { className: 'lx-perm-chip-caret', 'aria-hidden': true }))),
         ...keys.filter(key => key !== 'readScope').map(key => modalNode(dialogId(key), PERM_SPECS[key].name, selectorBody(key))),
