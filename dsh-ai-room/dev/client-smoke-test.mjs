@@ -77,11 +77,11 @@ function renderPanelTree(overrides) {
   beginHooks(panelOverrides)
   return registered.main()
 }
-function collectDetails(node, out = []) {
-  if (Array.isArray(node)) { for (const child of node) collectDetails(child, out); return out }
+function collectElements(node, pred, out = []) {
+  if (Array.isArray(node)) { for (const child of node) collectElements(child, pred, out); return out }
   if (!node || typeof node !== 'object') return out
-  if (node.type === 'details') out.push(node)
-  if (node.children) collectDetails(node.children, out)
+  if (pred(node)) out.push(node)
+  if (node.children) collectElements(node.children, pred, out)
   return out
 }
 function nodeText(node) {
@@ -152,11 +152,15 @@ try {
   check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
   const tree = renderPanelTree([fakeState])
-  const folds = collectDetails(tree)
-  const summaryTexts = folds.map(d => nodeText(d.children && d.children[0]))
-  const roomFolds = folds.filter(d => /房间\s+[A-Z0-9]{10}/.test(nodeText(d.children && d.children[0])))
-  check('setup sections and rooms are collapsed by default', folds.length === 6 && folds.every(d => d.props.open === undefined) && summaryTexts.some(t => t.includes('加入房间')) && summaryTexts.some(t => t.includes('创建房间')) && summaryTexts.some(t => t.includes('我的昵称')), JSON.stringify({ count: folds.length, summaryTexts }))
-  check('room list summary shows only the room name', roomFolds.length === 3 && roomFolds.every(d => { const t = nodeText(d.children && d.children[0]); return /房间\s+[A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify(roomFolds.map(d => nodeText(d.children && d.children[0]))))
+  const dialogs = collectElements(tree, node => node.type === 'dialog')
+  const dialogTexts = dialogs.map(d => nodeText(d))
+  const hasClass = (node, name) => typeof node.type === 'string' && typeof (node.props && node.props.className) === 'string' && node.props.className.split(/\s+/).includes(name)
+  const actionRows = collectElements(tree, node => hasClass(node, 'lx-action-card'))
+  const nickRows = collectElements(tree, node => hasClass(node, 'lx-nick-row'))
+  const roomRows = collectElements(tree, node => hasClass(node, 'lx-room-row'))
+  check('setup sections and rooms open as small dialogs (closed by default)', dialogs.length === 6 && dialogs.every(d => d.props.open === undefined) && dialogTexts.some(t => t.includes('加入房间')) && dialogTexts.some(t => t.includes('创建房间')) && dialogTexts.some(t => t.includes('我的昵称')), JSON.stringify({ count: dialogs.length, dialogTexts: dialogTexts.map(t => t.slice(0, 60)) }))
+  check('action cards and room rows are compact clickable rows', actionRows.length === 2 && nickRows.length === 1 && roomRows.length === 3 && roomRows.every(r => { const t = nodeText(r); return /房间\s+[A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify({ actions: actionRows.length, nicks: nickRows.length, rooms: roomRows.map(r => nodeText(r)) }))
+  check('nickname row is above the room list', text.indexOf('我的昵称') > -1 && text.indexOf('我的房间') > -1 && text.indexOf('我的昵称') < text.indexOf('我的房间'), text.slice(0, 260))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
 // 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
