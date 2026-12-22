@@ -92,11 +92,28 @@ window.__ModuleLoader__.load({
     function RoomChat({ messages, memberId, embedded = false, fill = false, hasMore = false, onLoadMore = null, loadingMore = false, emptyText = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [expanded, setExpanded] = React.useState({})
+      const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
+      const scrollStateRef = React.useRef({ initialized: false })
       React.useEffect(() => {
         const el = listRef.current
-        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight
+        if (!el) return
+        const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+        const first = !scrollStateRef.current.initialized
+        scrollStateRef.current.initialized = true
+        if (first || near) {
+          el.scrollTop = el.scrollHeight
+          setAtBottom(true)
+        }
       }, [list.length])
+      React.useEffect(() => {
+        const el = listRef.current
+        if (!el) return undefined
+        const onScroll = () => setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+        el.addEventListener('scroll', onScroll)
+        onScroll()
+        return () => el.removeEventListener('scroll', onScroll)
+      }, [])
       const dayLabel = ts => {
         if (!ts) return ''
         const d = new Date(ts)
@@ -145,11 +162,21 @@ window.__ModuleLoader__.load({
               h('button', { style: smallButton, disabled: loadingMore, onClick: onLoadMore }, loadingMore ? '加载中…' : '加载更早的消息'))
           : null,
         ...rows)
-      if (embedded) return list.length === 0 ? h('div', { style: { ...hintStyle, padding: '14px 4px' } }, emptyText || '还没有消息') : listNode
+      const contentNode = h('div', { style: fill
+        ? { position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
+        : { position: 'relative', display: 'flex', flexDirection: 'column' } },
+        listNode,
+        !atBottom && list.length > 0
+          ? h('button', {
+              style: { ...smallButton, position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', background: 'var(--dsw-alias-color-bg-primary, #fff)' },
+              onClick: () => { const el = listRef.current; if (el) { el.scrollTop = el.scrollHeight; setAtBottom(true) } },
+            }, '↓ 新消息')
+          : null)
+      if (embedded) return list.length === 0 ? h('div', { style: { ...hintStyle, padding: '14px 4px' } }, emptyText || '还没有消息') : contentNode
       return h('div', { style: { marginTop: 12, padding: '10px 12px', borderRadius: 12, border: '1px solid ' + BORDER, background: 'var(--dsw-alias-color-bg-tertiary, rgba(127,127,127,.04))' } },
         h('div', { style: { ...sectionTitleStyle, marginBottom: 8 } }, '房间聊天'),
         list.length === 0 ? h('div', { style: hintStyle }, '还没有消息') : null,
-        listNode)
+        contentNode)
     }
 
     const pageStyle = { padding: '20px 22px 36px', width: '100%', fontFamily: 'inherit', color: TEXT, height: '100%', overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', minHeight: 0 }
@@ -302,6 +329,7 @@ window.__ModuleLoader__.load({
       if (!room) return h('div', { ref: rootRef, style: { display: 'contents' } }, children)
       const tabStyle = active => ({ padding: '2px 10px', borderRadius: 8, fontSize: 12, cursor: 'pointer', border: '1px solid ' + (active ? ACCENT : BORDER), background: active ? 'rgba(91,124,250,.12)' : 'transparent', color: active ? ACCENT : 'inherit', fontWeight: active ? 700 : 400 })
       const handoverExists = !!(room.handover && room.handover.exists)
+      const canGenerate = sessionOlder.length + sessionLatest.length > 0
       return h('div', { ref: rootRef, className: 'ai-room-chat-frame', style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%', boxSizing: 'border-box', padding: '8px 14px 0', width: '100%', maxWidth: 'calc(var(--dsh-chat-content-width, 880px) + 32px)', margin: '0 auto' } },
         h('style', null, ROOM_FRAME_CSS),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 2px 8px', flexShrink: 0, flexWrap: 'wrap' } },
@@ -314,7 +342,7 @@ window.__ModuleLoader__.load({
           h('span', { style: { flex: 1, minWidth: 4 } }),
           h('button', { style: tabStyle(mode === 'session'), onClick: () => setMode('session') }, '本对话'),
           h('button', { style: tabStyle(mode === 'room'), onClick: () => setMode('room') }, '房间记录'),
-          h('button', { style: smallButton, disabled: busy, title: '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md', onClick: () => runHandover('generate') }, '生成交接单'),
+          h('button', { style: { ...smallButton, opacity: canGenerate ? 1 : 0.45 }, disabled: busy || !canGenerate, title: canGenerate ? '让当前对话的 AI 把进展总结成交接单，写入共享文件夹的 交接单.md' : '当前对话还没有消息，无法生成交接单', onClick: () => runHandover('generate') }, '生成交接单'),
           h('button', { style: { ...smallButton, opacity: handoverExists ? 1 : 0.45 }, disabled: busy || !handoverExists, title: handoverExists ? '让当前对话的 AI 读取共享文件夹里的 交接单.md' : '共享文件夹里还没有 交接单.md', onClick: () => runHandover('read') }, '读取交接单')),
         (notice || (sessionRunning && mode === 'session'))
           ? h('div', { style: { ...hintStyle, padding: '0 2px 6px', flexShrink: 0 } },
@@ -396,7 +424,7 @@ window.__ModuleLoader__.load({
       const [copied, setCopied] = React.useState('')
       const [showPw, setShowPw] = React.useState(false)
       const convs = Array.isArray(room.sessions) ? room.sessions : []
-      const cleanTitle = text => (/^【(房间|载入的历史对话)/.test(text || '') ? ('灵犀 ' + room.roomId) : (text || ''))
+      const cleanTitle = text => (/^【(房间|载入的历史对话|灵犀交接)/.test(text || '') ? ('灵犀 ' + room.roomId) : (text || ''))
       const convName = sid => cleanTitle(titles[sid]) || ('对话 ' + String(sid).replace(/^session-/, '').slice(0, 6))
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked

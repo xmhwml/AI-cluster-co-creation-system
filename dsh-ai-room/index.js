@@ -115,7 +115,7 @@ export async function apply(ctx, rawConfig) {
     await ensureWorkspace(room)
     const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
     if (!workspace || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) {
-      throw new Error('该对话不在房间工作区内；请用「载入已有对话…」把它的内容载入房间工作区的某个对话')
+      throw new Error('该对话不在房间工作区内；请用「导入其他对话记录…」把它的内容导入房间工作区的某个对话')
     }
     bridge.disposeRoom(room.id)
     room.sessionId = sessionId

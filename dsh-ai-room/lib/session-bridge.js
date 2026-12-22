@@ -80,7 +80,7 @@ export class SessionBridge {
       const item = (list?.items || []).find(i => i.sessionId === sessionId)
       const title = item?.projections?.values?.title || item?.projections?.values?.sessionTitle || item?.title || ''
       // 空标题，或 DSH 从注入的历史提示自动生成的长标题：统一改成可读的房间名。
-      if (!title || /^【(房间|载入的历史对话)/.test(title)) {
+      if (!title || /^【(房间|载入的历史对话|灵犀交接)/.test(title)) {
         await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` })
       }
     } catch { /* 标题只是展示 */ }
