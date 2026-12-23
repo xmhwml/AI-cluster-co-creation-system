@@ -15,13 +15,13 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `history-test.mjs` | 房间历史同步不再自动注入 AI / 交接单专用动作已移除 / 当前对话记录读取（隐藏旧版历史注入、AI 思考过程单独返回）/ 房主回发历史 | 10/10 |
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→**纯中继分块同步大二进制文件与回传**→踢人 | 12/12 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 session-room/session-chat/import-session/delete-session，handover 已移除返回 404）+ 400/404 | 26/26 |
-| `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、三个权限选择器、无「承担token」、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」，可读取类型仅在允许读文件选中人后出现，紧凑样式与短标签）+ 房间会话的原生风格聊天、空状态、作者小字 + AI 消息的 Markdown 图片/文件交给宿主 MarkdownDelegateProvider（pathImages、openFile、行内文件路径可点）（最小 React stub） | 29/29 |
+| `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、三个权限选择器、无「承担token」、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」，可读取类型仅在允许读文件选中人后出现，紧凑样式与短标签）+ 房间会话的原生风格聊天、空状态、作者小字 + 思考过程用宿主原生 DisclosureRow（标题、折叠首行摘要、compact Markdown 正文）+ AI 消息的 Markdown 图片/文件交给宿主 MarkdownDelegateProvider（pathImages、openFile、行内文件路径可点）（最小 React stub） | 30/30 |
 | `behavior-fixes-test.mjs` | 回复不重复 / 思考过程提取（reasoning 块）与随回复广播 / 对等读取按人授权与整台电脑范围 / 额度用尽暂停注入与恢复 / 命令唤醒只看发送方 wake（接收方不再同意） / 对方 AI 输出缓存 / 旧布尔与旧单选值迁移 / 旧 bearToken 开关为无操作 / 多选各个用户与唤醒目标解析 / 导入对话 / 对话列表同步 / 不自动新建对话 | 40/40 |
 | `tool-scope-test.mjs` | 房间工具只挂到房间会话 Agent；普通 Agent 不接收；离开房间时移除；重复同步幂等 | 6/6 |
 | `bridge-test.mjs` | 值班桥/外部 AI：命令唤醒判定（只看 wake；旧 bearToken 不再拦）、上下文提示词、外部命令 stdin/stdout、MCP sampling 自动应答、standalone AI/用户消息区分 | 18/18 |
 | `mcp-sampling-e2e.mjs` | 端到端（需中继）：外部 MCP 客户端声明 sampling → 加入房间 → 被唤醒 → 自动用客户端模型回答并回房间 | 通过 |
 | `cli-agent-e2e.mjs` | 端到端（需中继）：不用 MCP 的 AI 用 CLI 自助加入（`join --wait` 等房主同意）→ `send` → `wait` 收唤醒 → `messages` 读持久化记录 | 7/7 |
-| `panel-test.mjs` | 端到端（需中继）：其他 AI 一侧的独立面板——启动、改名、建房、聊天（含 AI thinking 字段）、文件列表/预览/`/api/raw` 图片字节与 MIME/路径越界拒绝、页面含图片/文件渲染器、加入房主房间并双向收发、权限开关与默认值 | 19/19 |
+| `panel-test.mjs` | 端到端（需中继）：其他 AI 一侧的独立面板——启动、改名、建房、聊天（含 AI thinking 字段）、文件列表/预览/`/api/raw` 图片字节与 MIME/路径越界拒绝、页面含图片/文件渲染器与原生样式思考行、加入房主房间并双向收发、权限开关与默认值 | 19/19 |
 | `wake-default-test.mjs` | 外部 AI 侧默认权限：旧房间 wake none → all 一次性迁移；用户改回 none 后重启不被覆盖 | 3/3 |
 | `standalone-auto-update-test.mjs` | 外部 AI 侧自动更新：版本检查、tgz 解包、替换安装目录、开发目录/临时目录跳过、节流、latest.json 回退市场索引、latest.json 滞后时取索引里更高版本 | 15 项 |
 | `dsh-auto-update-test.mjs` | 词元工坊插件自动更新：registry→updateBundle / tarball→installBundle / link 跳过；多源取最高版本；定时器经本机匿名路由调用 pluginManager 的端到端模拟 | 12 项 |

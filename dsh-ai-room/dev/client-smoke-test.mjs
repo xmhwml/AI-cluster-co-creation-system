@@ -36,8 +36,20 @@ const React = {
 }
 function beginHooks(overrides) { hookCursor = 0; hookOverrides = overrides || [] }
 
-// ---------- 宿主 Markdown 组件的最小替身：验证房间聊天把图片/文件委托给 host ----------
-const fakePrimitives = { MarkdownText: 'MarkdownTextFake', MarkdownDelegateProvider: 'MarkdownDelegateFake' }
+// ---------- 宿主 Markdown / 原生思考行组件的最小替身 ----------
+let lastDisclosureRow = null
+function FakeDisclosureRow(props) {
+  lastDisclosureRow = props
+  return React.createElement('div', { 'data-fake-disclosure': props.open ? 'open' : 'closed' },
+    props.title, props.collapsedContent || null, props.open ? props.children : null)
+}
+const fakePrimitives = {
+  MarkdownText: 'MarkdownTextFake',
+  MarkdownDelegateProvider: 'MarkdownDelegateFake',
+  DisclosureRow: FakeDisclosureRow,
+  IconThinkOutlineRegular: 'ThinkIconFake',
+  TextShimmer: 'TextShimmerFake',
+}
 
 // ---------- 渲染遍历 ----------
 let texts = []
@@ -232,6 +244,19 @@ try {
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
   check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('思考过程') && frameText.includes('这是本机 AI 的思考内容') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 700))
+  // 思考过程用 DSH 原生 DisclosureRow：标题「思考过程」、折叠时只显示首行摘要、展开内容用 compact Markdown
+  const thinkingBodyWrap = lastDisclosureRow?.children
+  let thinkingBody = thinkingBodyWrap?.type === 'div' ? thinkingBodyWrap.children?.[0] : thinkingBodyWrap
+  if (thinkingBody?.type === 'MarkdownDelegateFake') thinkingBody = thinkingBody.children?.[0]
+  check('AI thinking uses native disclosure row + compact markdown body',
+    lastDisclosureRow?.title === '思考过程'
+    && lastDisclosureRow?.open === false
+    && typeof lastDisclosureRow?.onToggle === 'function'
+    && thinkingBody?.type === 'MarkdownTextFake'
+    && thinkingBody?.props?.variant === 'compact'
+    && Array.isArray(lastDisclosureRow?.collapsedContent) && lastDisclosureRow.collapsedContent.length === 2
+    && !!lastDisclosureRow?.icon,
+    JSON.stringify({ title: lastDisclosureRow?.title, open: lastDisclosureRow?.open, wrapType: thinkingBodyWrap?.type, bodyType: thinkingBody?.type, variant: thinkingBody?.props?.variant }))
   // 空对话：只显示房间信息，不再有交接单按钮
   beginHooks(['session-a', fakeRoom, 'm-me', [], [], false, false, false, true])
   texts = []

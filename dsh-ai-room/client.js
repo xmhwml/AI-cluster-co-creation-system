@@ -11,6 +11,10 @@ window.__ModuleLoader__.load({
     const MarkdownDelegateProvider = uiPrimitives && uiPrimitives.MarkdownDelegateProvider ? uiPrimitives.MarkdownDelegateProvider : null
     const UserMessageBubble = uiPrimitives && uiPrimitives.UserMessageBubble ? uiPrimitives.UserMessageBubble : null
     const StateDot = uiPrimitives && uiPrimitives.StateDot ? uiPrimitives.StateDot : null
+    // 原生「思考过程」用的 DSH 组件：折叠行、思考图标、流光文字（没有时退回 <details>）。
+    const DisclosureRow = uiPrimitives && uiPrimitives.DisclosureRow ? uiPrimitives.DisclosureRow : null
+    const IconThinkOutlineRegular = uiPrimitives && uiPrimitives.IconThinkOutlineRegular ? uiPrimitives.IconThinkOutlineRegular : null
+    const TextShimmer = uiPrimitives && uiPrimitives.TextShimmer ? uiPrimitives.TextShimmer : null
     const MARKDOWN_LABELS = {
       code: {
         copyLabel: '复制', copiedLabel: '已复制',
@@ -211,10 +215,51 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
      * 房间聊天：视觉沿用 DSH 原生聊天——用户右侧浅色气泡、AI 左侧 Markdown（无气泡）、
      * 原生分隔线/状态行/回到最新按钮。只显示当前对话自己的记录。
      */
-    /** 共享房间里的 AI 思考过程：折叠展示，点「思考过程」展开，不挤占正文。 */
-    function ThinkingBlock({ text }) {
+    /**
+     * 共享房间里的 AI 思考过程：按 DSH 原生 ReasoningRow 的样式渲染——
+     * 24px 的过程行（思考图标 +「思考过程」+ 分隔点 + 首行摘要，悬停出现折叠箭头），
+     * 点开后用 compact Markdown 显示完整思考（缩进 22px、无边框/无底色卡片）。
+     * 宿主没有提供这些原生基础组件时退回 <details>。
+     */
+    function ThinkingBlock({ text, pathImages, fileMentions, delegate }) {
+      const [open, setOpen] = React.useState(false)
       const value = String(text || '').trim()
       if (!value) return null
+      const newline = value.indexOf('\n')
+      const first = (newline < 0 ? value : value.slice(0, newline)).replaceAll('**', '').trim()
+      const bodyMarkdown = MarkdownText
+        ? h(MarkdownText, {
+          text: value, labels: MARKDOWN_LABELS, variant: 'compact',
+          ...(pathImages ? { pathImages, fileMentions } : {}),
+        })
+        : h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, value)
+      const bodyInner = delegate && MarkdownDelegateProvider ? h(MarkdownDelegateProvider, delegate, bodyMarkdown) : bodyMarkdown
+      if (DisclosureRow && IconThinkOutlineRegular) {
+        const summaryText = TextShimmer ? h(TextShimmer, null, first) : first
+        const collapsedContent = [
+          h('span', { key: 'sep', className: 'lx-think-sep', 'aria-hidden': true }),
+          h('span', { key: 'sum', className: 'lx-think-summary' },
+            h('span', { className: 'lx-think-summary-text' }, summaryText)),
+        ]
+        const body = h('div', { className: 'lx-think-body' }, bodyInner)
+        return h('div', {
+          className: 'lx-think',
+          'data-expanded': open || undefined,
+          'data-preview': first ? '' : undefined,
+        }, h(DisclosureRow, {
+          rowClassName: 'lx-think-row',
+          leadingClassName: 'lx-think-leading',
+          titleClassName: 'lx-think-title',
+          icon: h(IconThinkOutlineRegular, { size: 14 }),
+          title: '思考过程',
+          running: false,
+          open,
+          expandable: true,
+          expandOnRowClick: true,
+          onToggle: () => setOpen(previous => !previous),
+          collapsedContent,
+        }, body))
+      }
       return h('details', {
         style: {
           margin: '2px 0 6px', minWidth: 0,
@@ -342,8 +387,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             : h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
           rows.push(h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } },
             showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: true, color: c, time: fullTime }) : null,
-            h('div', { style: { minWidth: 0, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } },
-              thinking ? h(ThinkingBlock, { text: thinking }) : null,
+            h('div', { style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } },
+              thinking ? h(ThinkingBlock, { text: thinking, pathImages: markdownPathImages, fileMentions: markdownFileMentions, delegate: markdownDelegate }) : null,
               body)))
         } else {
           const bubble = UserMessageBubble
@@ -561,6 +606,18 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.ai-room-chat-frame [data-composer-seat] [class*="composerHero"] { padding-bottom: 0 !important; }',
       '@keyframes lingxi-pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }',
       '.lingxi-running-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; animation: lingxi-pulse 1.1s ease-in-out infinite; }',
+      // 原生「思考过程」行：复刻 DSH ReasoningRow 的布局/字号/间距（DisclosureRow 自带行高、图标和悬停箭头）。
+      '.lx-think { display: flex; flex-direction: column; }',
+      '.lx-think:not([data-expanded]) { contain: size layout; height: calc(24px + var(--dsh-content-font-delta, 0px)); }',
+      '.lx-think-row { overflow: hidden; }',
+      '.lx-think[data-expanded] [data-open] [data-disclosure-header] { position: sticky; top: 0; z-index: 1; background: var(--dsw-alias-bg-base); }',
+      '.lx-think-leading { flex-shrink: 0; }',
+      '.lx-think-title { font-weight: 400; }',
+      '.lx-think-sep { flex: none; width: 2px; height: 2px; margin: 0 8px; border-radius: 1px; background: var(--dsw-alias-label-caption); }',
+      '.lx-think-summary { min-width: 0; overflow: hidden; flex: 1 1 auto; font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px)); white-space: nowrap; }',
+      '.lx-think-summary-text { display: block; overflow: hidden; text-overflow: ellipsis; }',
+      '.lx-think:not([data-preview]) .lx-think-sep, .lx-think:not([data-preview]) .lx-think-summary { display: none; }',
+      '.lx-think-body { padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px)); min-width: 0; }',
     ].join('\n')
 
     /** 权限选择器（输入框工具行 + 面板房间详情共用）样式：走 DSH 主题 token。 */

@@ -71,7 +71,7 @@ try {
   const traversalRes = await fetch(base + '/api/raw?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent('../outside.txt'))
   check('raw endpoint rejects path traversal', traversalRes.status === 404)
   const pageHtml = await (await fetch(base + '/')).text()
-  check('panel page renders chat image/file markup helper', pageHtml.includes('function msgHtml') && pageHtml.includes('/api/raw?roomId=') && pageHtml.includes('msg-img'))
+  check('panel page renders chat image/file + native-style thinking helpers', pageHtml.includes('function msgHtml') && pageHtml.includes('/api/raw?roomId=') && pageHtml.includes('msg-img') && pageHtml.includes('function thinkHtml') && pageHtml.includes('msg-think-preview'))
   // 面板加入房主的房间 → 审批 → 双向聊天
   const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '' })
   const joined = await post('/api/join', { roomId: 'PANELTEST9', password: '' })

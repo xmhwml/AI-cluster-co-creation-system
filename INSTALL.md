@@ -36,10 +36,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 ## 方式二：本地 tgz / zip 离线安装
 
-- tgz：在词元工坊对话里说「安装插件 `C:\路径\灵犀插件-v1.11.1.tgz`」
+- tgz：在词元工坊对话里说「安装插件 `C:\路径\灵犀插件-v1.11.2.tgz`」
 - zip：解压后在 插件 → 添加插件 → 选择 `dsh-ai-room` 文件夹
 
 下载：<https://github.com/xmhwml/AI-cluster-co-creation-system/releases/latest>
-（GitHub 打不开时可用 jsDelivr 镜像：<https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.11.1.tgz> 或把 `.tgz` 换成 `.zip`）
+（GitHub 打不开时可用 jsDelivr 镜像：<https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.11.2.tgz> 或把 `.tgz` 换成 `.zip`）
 
 完整说明见 [`dsh-ai-room/README.md`](dsh-ai-room/README.md) 与 [`dsh-ai-room/docs/MANUAL.md`](dsh-ai-room/docs/MANUAL.md)。
