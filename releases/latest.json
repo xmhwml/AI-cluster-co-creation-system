@@ -1,0 +1,9 @@
+{
+  "name": "dsh-ai-room",
+  "version": "1.9.0",
+  "publishedAt": "2026-12-23T11:34:41.000Z",
+  "tgz": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.9.0/releases/dsh-ai-room-1.9.0.tgz",
+  "zip": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.9.0/releases/dsh-ai-room-1.9.0.zip",
+  "registry": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.9.0/npm/",
+  "commit": "d506e6b039c4036dda726b6a8d44c46e64590c7f"
+}
