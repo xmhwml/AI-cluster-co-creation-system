@@ -11,6 +11,10 @@ import nodePath from 'node:path'
 import { spawn } from 'node:child_process'
 import { createRuntime } from './room-runtime.mjs'
 import { createSamplingBridge } from '../lib/sampling-bridge.js'
+import { autoUpdateOnStart } from './auto-update.mjs'
+
+// 外部 AI 侧自动更新：后台检查并替换安装目录，下一次启动生效；日志走 stderr，不污染 stdio 协议。
+autoUpdateOnStart({ log: message => { try { process.stderr.write('[灵犀自动更新] ' + message + '\n') } catch { /* ignore */ } } }).catch(() => {})
 
 const UI_RESOURCE_URI = 'ui://lingxi/room-panel.html'
 const UI_MIME = 'text/html;profile=mcp-app'

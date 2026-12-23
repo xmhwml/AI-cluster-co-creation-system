@@ -32,4 +32,17 @@ fs.writeFileSync(indexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
 // 仓库根目录也放一份 index.json：朋友在 Discover 里直接填仓库地址（不填路径）也能读到。
 const rootIndexPath = path.join(root, 'index.json')
 fs.writeFileSync(rootIndexPath, JSON.stringify(index, null, 2) + '\n', 'utf8')
+// 自动更新用的最新版本信息（插件与外部 AI 侧都读取它；@v<version> 版本化链接不受 @main 缓存影响）。
+const releaseBase = `https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v${pkg.version}/releases/`
+const latestPath = path.join(root, 'releases', 'latest.json')
+fs.writeFileSync(latestPath, JSON.stringify({
+  name: pkg.name,
+  version: pkg.version,
+  publishedAt: new Date(ts * 1000).toISOString(),
+  tgz: `${releaseBase}${pkg.name}-${pkg.version}.tgz`,
+  zip: `${releaseBase}${pkg.name}-${pkg.version}.zip`,
+  registry: registryUrl,
+  commit,
+}, null, 2) + '\n', 'utf8')
 console.log('updated index.json + root index.json: ' + pkg.name + ' ' + pkg.version + ' @ ' + commit.slice(0, 7) + ' (npm registry ' + registryUrl + ')')
+console.log('updated releases/latest.json: ' + pkg.version)

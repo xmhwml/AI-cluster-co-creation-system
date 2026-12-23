@@ -154,6 +154,8 @@ node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <�
 
 **面板里的本机权限**：独立/内嵌面板的房间详情（聊天输入框上方）有四个选择器「唤醒AI / 承担token / 读文件 / 读取范围」，选项 无 / 各个用户（可多选）/ 全选（范围：共享工作区/整台电脑），与词元工坊输入框下方一致。外部 AI 首次加入默认 唤醒AI=全选、承担token=全选；旧外部房间在升级后首次启动时一次性把唤醒AI 迁移为全选（写 `.wake-all-v180` 标记，之后用户改回「无」不会被覆盖）。跨侧唤醒需要双方配置：发送方「唤醒AI」选中接收方，接收方「承担token」选中发送方。
 
+**自动更新（v1.9.0 起）**：词元工坊插件在加载后约 15 秒、之后每 6 小时检查一次 `releases/latest.json`；有新版时通过 DSH 的 `pluginManager` 更新（`update == 'registry'` 用 `updateBundle`，tarball URL 安装用 `installBundle` 安装版本化 tgz）。`link:` 开发安装自动跳过。因为插件 `apply()` 运行在 HMR 事务上下文里，更新操作放在一个带随机密钥的匿名本机路由 `/ai-room-auto-update` 里执行（由 webServer 根上下文调用 pluginManager），定时器只做检查并自请求该路由。配置 `autoUpdate: false` 可关闭，`autoUpdateIntervalHours` 调整间隔，状态写 `~/ai-rooms/.auto-update.json`。外部 AI 侧（panel / MCP / bridge）在 `standalone/auto-update.mjs` 里实现：启动检查、下载版本化 tgz、校验解包、替换安装目录（含 `.git` 的开发目录与 `lingxi-dist` 跳过），节流 6 小时并写 `~/.lingxi/.auto-update.json`；`LINGXI_AUTO_UPDATE=0` 关闭；当前进程仍运行旧代码，下次启动生效。
+
 ### 命令行 CLI（可选）
 
 ```bash

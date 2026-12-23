@@ -22,6 +22,10 @@
 import nodePath from 'node:path'
 import { createRuntime } from './room-runtime.mjs'
 import { bridgeHistory, buildBridgePrompt, isWokenMessage, runBridgeCommand } from '../lib/bridge-core.js'
+import { autoUpdateOnStart } from './auto-update.mjs'
+
+// 值班桥也会自动检查并更新安装目录（下次启动生效）。
+autoUpdateOnStart({ log: message => { try { process.stderr.write('[灵犀自动更新] ' + message + '\n') } catch { /* ignore */ } } }).catch(() => {})
 
 const argv = process.argv.slice(2)
 const arg = (name, fallback) => {

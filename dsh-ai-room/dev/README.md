@@ -23,6 +23,8 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `cli-agent-e2e.mjs` | 端到端（需中继）：不用 MCP 的 AI 用 CLI 自助加入（`join --wait` 等房主同意）→ `send` → `wait` 收唤醒 → `messages` 读持久化记录 | 7/7 |
 | `panel-test.mjs` | 端到端（需中继）：其他 AI 一侧的独立面板——启动、改名、建房、聊天、文件列表/预览、加入房主房间并双向收发、权限开关与默认值 | 15/15 |
 | `wake-default-test.mjs` | 外部 AI 侧默认权限：旧房间 wake none → all 一次性迁移；用户改回 none 后重启不被覆盖 | 3/3 |
+| `standalone-auto-update-test.mjs` | 外部 AI 侧自动更新：版本检查、tgz 解包、替换安装目录、开发目录/临时目录跳过、节流、latest.json 回退市场索引 | 14 项 |
+| `dsh-auto-update-test.mjs` | 词元工坊插件自动更新：registry→updateBundle / tarball→installBundle / link 跳过；定时器经本机匿名路由调用 pluginManager 的端到端模拟 | 11 项 |
 | `room-dedupe-test.mjs` | 同一房间目录被多个本地进程（面板 + 值班桥/MCP）共用：入站消息只落盘一次；读取旧重复行按 id 折叠 | 5/5 |
 | `mcp-apps-test.mjs` | MCP Apps 协议：UI 资源/工具元数据/结构化返回；对 UI 客户端只返回文字+元数据，对普通客户端嵌入旧版 MCP-UI 资源；默认权限与 toggle 返回 | 18/18 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |

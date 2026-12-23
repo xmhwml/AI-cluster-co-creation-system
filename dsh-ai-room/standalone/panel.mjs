@@ -12,6 +12,11 @@ import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { spawn } from 'node:child_process'
 import { createRuntime } from './room-runtime.mjs'
+import { autoUpdateOnStart, readAutoUpdateState } from './auto-update.mjs'
+
+const PANEL_VERSION = (() => { try { return JSON.parse(nodeFs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version } catch { return '' } })()
+const logAutoUpdate = message => { try { process.stderr.write('[灵犀自动更新] ' + message + '\n') } catch { /* ignore */ } }
+autoUpdateOnStart({ log: logAutoUpdate }).catch(() => {})
 
 const argv = process.argv.slice(2)
 const arg = (name, fallback) => {
@@ -56,7 +61,7 @@ const server = nodeHttp.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
     const p = url.pathname
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) return send(res, 200, html, 'text/html; charset=utf-8')
-    if (req.method === 'GET' && p === '/api/state') return send(res, 200, { ok: true, memberId: runtime.memberId, memberName: runtime.displayName, rooms: runtime.status() })
+    if (req.method === 'GET' && p === '/api/state') return send(res, 200, { ok: true, memberId: runtime.memberId, memberName: runtime.displayName, rooms: runtime.status(), version: PANEL_VERSION, autoUpdate: readAutoUpdateState() })
     if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200) })
     if (req.method === 'GET' && p === '/api/files') return send(res, 200, { ok: true, entries: runtime.listFiles(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })
     if (req.method === 'GET' && p === '/api/read') return send(res, 200, { ok: true, ...runtime.readFile(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })

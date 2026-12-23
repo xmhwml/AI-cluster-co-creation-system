@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.8.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.8.0.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.9.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.9.0.tgz`）
 
-拿到 `灵犀插件-v1.8.0.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.8.0.tgz`
+拿到 `灵犀插件-v1.9.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.9.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.8.0.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.9.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -113,6 +113,11 @@ node "<解压目录>/dsh-ai-room/standalone/panel.mjs" --open
 Windows 一键脚本会自动生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`，双击即可。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`（Windows：`%USERPROFILE%\ai-rooms-mcp\room-<房号>`），面板房间详情里也显示并可一键打开。若 MCP/CLI 改过 `AI_ROOM_ROOT`，面板启动时也要用同样的 `--root` / `AI_ROOM_ROOT`。
 
 **面板里的「本机权限」**：独立面板与内嵌面板的房间详情里也有四个选择器——唤醒AI / 承担token / 读文件 / 读取范围（与词元工坊输入框下方一致，选项 无 / 各个用户（可多选）/ 全选；「读取范围」在允许读文件后出现）。外部 AI **首次加入默认「唤醒AI=全选」「承担token=全选」**（旧的外部房间升级后一次性把唤醒AI 从 none 迁到 all，之后用户自己改的值不再被覆盖）。要让 **A 发消息叫醒 B 的 AI**：A 侧「唤醒AI」选中 B，且 B 侧「承担token」选中 A（词元工坊侧默认是「无」，需要在输入框下方改）。发消息没反应时先检查这两项。
+
+**自动更新（v1.9.0 起）**：
+- **词元工坊插件**：加载后约 15 秒检查一次发布的最新版本（`releases/latest.json`），之后每 6 小时检查一次；有新版时用 DSH 官方插件管理器安装——市场/注册表安装走 `updateBundle`，压缩包 URL 安装走 `installBundle`（下载版本化 tgz），装完自动生效、不需要手动重装。`link:` 开发安装会跳过、不覆盖开发源码。可在插件配置里设 `autoUpdate: false` 关闭；状态记录在 `~/ai-rooms/.auto-update.json`。
+- **外部 AI 一侧**（独立面板 / MCP 服务器 / 值班桥）：启动时检查；有新版自动下载版本化 tgz、解包并替换 `~/.lingxi/dsh-ai-room`（或自定义安装目录），**下次启动生效**；每 6 小时最多检查一次。设环境变量 `LINGXI_AUTO_UPDATE=0` 可关闭；开发目录（含 `.git`）与 `lingxi-dist` 暂存目录不自动更新。独立面板底部显示当前版本，刚更新完会提示「已自动更新到 vX，重启面板后生效」。
+- **一次性引导**：自动更新从 v1.9.0 才开始有；低于 v1.9.0 的旧安装需要先手动更新一次（重跑一键安装脚本 / 重新安装 latest 包），之后自动保持最新。
 
 ### 方式 D：插件市场「发现 / Discover」（推荐给朋友）
 > **为什么朋友搜不到**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页的搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源（下面有自动脚本）。
@@ -210,6 +215,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 | `maxFileMB` | `64` | 单文件同步上限 |
 | `relayHost` / `relayPort` | `broker.emqx.io` / `1883` | 公开中继服务器 |
 | `relayDisabled` | `false` | 关闭中继，仅直连 |
+| `autoUpdate` | `true` | 词元工坊插件自动更新（借助 DSH pluginManager；`link:` 开发安装会自动跳过） |
+| `autoUpdateIntervalHours` | `6` | 自动更新检查间隔（小时） |
 
 ---
 

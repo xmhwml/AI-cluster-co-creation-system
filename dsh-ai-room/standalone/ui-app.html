@@ -442,7 +442,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   // ---------- rendering ----------
   function refreshState() {
     return dataState().then(function (data) {
-      state = { rooms: (data && data.rooms) || [], memberId: (data && data.memberId) || '', memberName: (data && data.memberName) || '' };
+        state = { rooms: (data && data.rooms) || [], memberId: (data && data.memberId) || '', memberName: (data && data.memberName) || '', version: (data && data.version) || '', autoUpdate: (data && data.autoUpdate) || null };
       $('#myName').textContent = state.memberName || '—';
       renderRooms();
       if (detailId) { if (!roomOf(detailId)) closeDetail(); else renderDetailMeta(); }
@@ -662,6 +662,11 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
         notice.textContent = '连接不上宿主：' + (e.message || e) + '（该客户端可能只渲染界面、不支持交互）。可用独立面板：node panel.mjs --open';
         $('#home').insertBefore(notice, $('#home').firstChild);
       }
+    }
+    if (mode === 'rest' && state.version) {
+      var suffix = ' · 灵犀 v' + state.version;
+      if (state.autoUpdate && state.autoUpdate.updatedTo && state.autoUpdate.updatedTo !== state.version) suffix += '（已自动更新到 v' + state.autoUpdate.updatedTo + '，重启面板后生效）';
+      $('#foot').textContent = $('#foot').textContent + suffix;
     }
     startPolling();
   })();

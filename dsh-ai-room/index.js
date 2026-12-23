@@ -15,6 +15,7 @@ import { RouteServer } from './lib/transport-server.js'
 import { Dialer } from './lib/transport-client.js'
 import { Relay } from './lib/relay.js'
 import { roomManageTool, peerFilesTool } from './lib/tools.js'
+import { startAutoUpdate } from './lib/auto-update.js'
 import { RoomToolScope } from './lib/room-tools-scope.js'
 import { normalizeReadScope, normalizeSelector } from './lib/permissions.js'
 import { deriveRoomKey, passwordStrengthError, generateStrongPassword } from './lib/crypto.js'
@@ -45,6 +46,8 @@ function normalizeConfig(raw) {
     relayDisabled: c.relayDisabled === true,
     exposeRoomToolsEverywhere: c.exposeRoomToolsEverywhere === true,
     peerReadRoots: strArr(c.peerReadRoots),
+    autoUpdate: c.autoUpdate !== false,
+    autoUpdateIntervalHours: num(c.autoUpdateIntervalHours, 6),
   }
 }
 
@@ -536,6 +539,15 @@ export async function apply(ctx, rawConfig) {
       .then(() => bridge.bindRoom(room))
       .catch(error => hub.log.error('ai-room rebind failed', error))
   }
+
+  // 自动更新：启动后检查发布的最新版本，有新版时经官方 pluginManager 安装（link 开发安装自动跳过）。
+  own(startAutoUpdate(ctx, {
+    log: hub.log,
+    enabled: config.autoUpdate,
+    stateDir: config.roomsRoot,
+    intervalMs: Math.max(1, config.autoUpdateIntervalHours) * 3600 * 1000,
+    firstDelayMs: 15000,
+  }))
 
   ctx.effect(() => () => {
     bridge.dispose()
