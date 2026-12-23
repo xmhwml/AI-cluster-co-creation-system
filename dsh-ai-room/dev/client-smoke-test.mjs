@@ -152,7 +152,7 @@ try {
   check('RoomCard renders waiting banner', text.includes('等待房主同意'), text.slice(0, 500))
   check('RoomCard renders kicked banner', text.includes('已被房主移出') || text.includes('已被房主移出') || text.includes('已被房主移出/拒绝加入'), text.slice(0, 500))
   check('RoomCard renders 复制房间信息 + 复制邀请串 in the header row', text.includes('复制房间信息') && text.includes('复制邀请串') && text.indexOf('复制房间信息') < text.indexOf('共享文件夹：'), text.slice(0, 500))
-  check('RoomCard exposes the four permission selectors with 无/各个用户/全选', text.includes('唤醒对方AI') && text.includes('承担token') && text.includes('允许读文件') && text.includes('可读取类型') && text.includes('全选') && text.includes('各个用户（可多选，选谁就对谁生效）') && text.includes('PeerName') && text.includes('整台电脑'), text.slice(0, 600))
+  check('RoomCard no longer duplicates 本机权限 controls (only the composer keeps them)', !text.includes('本机权限') && !text.includes('唤醒AI') && !text.includes('允许读文件'), text.slice(0, 600))
   check('RoomCard drops conversation list, new/import/primary/delete buttons and handover chip', !text.includes('对话（房间工作区') && !text.includes('新建对话') && !text.includes('导入其他对话记录') && !text.includes('主对话') && !text.includes('有交接单') && !text.includes('生成交接单') && !text.includes('读取交接单'), text.slice(0, 600))
   check('chat view is no longer in the plugin panel', !text.includes('房间聊天') || !text.includes('你好房间'), text.slice(0, 300))
   const tree = renderPanelTree([fakeState])

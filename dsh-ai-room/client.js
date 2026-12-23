@@ -807,7 +807,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
-      const perms = room.toggles && typeof room.toggles === 'object' ? room.toggles : { wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' }
       const copyInvite = () => {
         api('/invite', { roomId: room.roomId }).then(v => navigator.clipboard.writeText(v.invite))
           .then(() => { setCopied('已复制邀请串'); setTimeout(() => setCopied(''), 2000) })
@@ -857,18 +856,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         h('div', { className: 'lx-divider' }),
         h('div', { className: 'lx-subhead' }, '成员 · ' + room.members.length),
         h('div', { className: 'lx-members' },
-          ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) }))),
-        h('div', { className: 'lx-subhead' }, '本机权限'),
-        h('div', { className: 'lx-toggles' },
-          h(PermControl, {
-            roomId: room.roomId,
-            toggles: perms,
-            members: room.members || [],
-            selfId: memberId,
-            busy,
-            onSet: (key, value) => onToggle(room.roomId, key, value),
-            idPrefix: 'ai-room-pperm-' + room.roomId,
-          })))
+          ...room.members.map(member => h(MemberRow, { key: member.id, member, isOwner, busy, isSelf: member.id === memberId, onKick: id => onKick(room.roomId, id) }))))
     }
 
     function Panel() {

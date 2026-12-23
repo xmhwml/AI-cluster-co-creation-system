@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.5.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.5.0.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.5.1.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.5.1.tgz`）
 
-拿到 `灵犀插件-v1.5.0.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.5.0.tgz`
+拿到 `灵犀插件-v1.5.1.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.5.1.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.5.0.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.5.1.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -141,7 +141,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 - **对话管理在左侧工作区**：房间工作区里的对话在左侧「灵犀 <房号>」工作区里新建、打开、归档/删除；面板房间卡不再重复列对话、也不再放「新建对话 / 导入其他对话记录 / 设为接收 / 删除」按钮。
 - **复制房间信息**（点开房间后，在房号旁）：一键复制「房号 + 密码 + 加入指引」；创建房间成功后会自动复制并提示
 - **复制邀请串**（点开房间后，在房号旁）：同一局域网/Tailscale 内可以直接用邀请串（`airoom://房号@地址|密钥`）直连
-- **权限选择（输入框下方，房间会话里出现；面板房间详情里同步可改）**
+- **权限选择（只在输入框下方，房间会话里出现）**
   - 「唤醒对方AI」：发送我的消息时唤醒哪些对方 AI。选项：无（默认）/ 各个用户（列出房间内全部其他用户，可多选，选谁就对谁生效）/ 全选。唤醒是**消息级命令**，不会自动回复对方消息
   - 「承担token」：允许哪些对方 AI 的命令唤醒本机 AI（由我承担这些调用的 token）。选项同上；默认无。对方即使选了唤醒你，也要你在这一项里选中对方才会真正处理
   - 「允许读文件」：允许哪些对方 AI 读取本机文件。选项同上；默认无
