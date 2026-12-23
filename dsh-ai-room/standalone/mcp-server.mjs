@@ -62,13 +62,18 @@ async function callTool(name, args = {}) {
     case 'room_create': {
       const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
       runtime.toggle(room.id, 'bearToken', 'all')
+      runtime.toggle(room.id, 'wake', 'all')
       return dataResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_join': {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
-      // 外部 AI 默认允许被房间成员「唤醒对方AI」命令唤醒（承担token=全选）；可用 room_toggle 改回 none。
-      runtime.toggle(room.id, 'bearToken', 'all')
-      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
+      // 外部 AI 首次加入默认：允许被房间成员唤醒（承担token=全选），发消息也默认叫醒对方 AI（唤醒AI=全选）；可用 room_toggle 改。
+      if (!room.ownerId) {
+        const t = runtime.toggles(room.id)
+        if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
+        if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
+      }
+      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n首次加入默认把「承担token」和「唤醒AI」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；你发消息时也会叫醒对方 AI（对方需允许你唤醒）。可用 room_toggle 修改。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_status': {
       const rooms = runtime.status()
@@ -156,7 +161,7 @@ async function callTool(name, args = {}) {
     }
     case 'room_toggle': {
       const toggles = runtime.toggle(args.room_id, args.key, args.value)
-      return textResult(`已更新：${JSON.stringify(toggles)}`)
+      return dataResult(`已更新：${JSON.stringify(toggles)}`, { ok: true, toggles })
     }
     case 'room_approve': {
       const room = runtime.approve(args.room_id, String(args.member_id || '').trim())

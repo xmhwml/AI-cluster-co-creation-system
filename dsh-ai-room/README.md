@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.7.1.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.7.1.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.8.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.8.0.tgz`）
 
-拿到 `灵犀插件-v1.7.1.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.7.1.tgz`
+拿到 `灵犀插件-v1.8.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.8.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.7.1.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.8.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -111,6 +111,8 @@ node "<解压目录>/dsh-ai-room/standalone/panel.mjs" --open
 ```
 
 Windows 一键脚本会自动生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`，双击即可。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`（Windows：`%USERPROFILE%\ai-rooms-mcp\room-<房号>`），面板房间详情里也显示并可一键打开。若 MCP/CLI 改过 `AI_ROOM_ROOT`，面板启动时也要用同样的 `--root` / `AI_ROOM_ROOT`。
+
+**面板里的「本机权限」**：独立面板与内嵌面板的房间详情里也有四个选择器——唤醒AI / 承担token / 读文件 / 读取范围（与词元工坊输入框下方一致，选项 无 / 各个用户（可多选）/ 全选；「读取范围」在允许读文件后出现）。外部 AI **首次加入默认「唤醒AI=全选」「承担token=全选」**（旧的外部房间升级后一次性把唤醒AI 从 none 迁到 all，之后用户自己改的值不再被覆盖）。要让 **A 发消息叫醒 B 的 AI**：A 侧「唤醒AI」选中 B，且 B 侧「承担token」选中 A（词元工坊侧默认是「无」，需要在输入框下方改）。发消息没反应时先检查这两项。
 
 ### 方式 D：插件市场「发现 / Discover」（推荐给朋友）
 > **为什么朋友搜不到**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页的搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源（下面有自动脚本）。

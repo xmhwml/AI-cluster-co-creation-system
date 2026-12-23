@@ -56,12 +56,18 @@ try {
     console.log(JSON.stringify(rooms, null, 2))
   } else if (cmd === 'create') {
     const room = runtime.createRoom({ password: args[0] || '', roomId: args[1] || undefined })
+    runtime.toggle(room.id, 'bearToken', 'all')
+    runtime.toggle(room.id, 'wake', 'all')
     console.log(`房间 ${room.id} 已创建${room.password ? '（密码保护）' : ''}。共享文件夹：${room.folder}`)
   } else if (cmd === 'join') {
     const room = runtime.joinRoom({ roomId: args[0], password: args[1] || '', name: args[2] || '' })
     console.log(`已加入房间 ${room.id}。共享文件夹：${room.folder}`)
-    // 首次加入的外部 AI 默认「承担token=全选」，房主在「唤醒AI」选中它即可叫醒。
-    if (!room.ownerId && runtime.toggles(room.id).bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
+    // 首次加入的外部 AI 默认「承担token=全选」「唤醒AI=全选」：既能被叫醒，发消息默认也叫醒对方 AI。
+    if (!room.ownerId) {
+      const t = runtime.toggles(room.id)
+      if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
+      if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
+    }
     if (flags.has('--wait')) {
       const timeoutSec = Number.isFinite(opts.timeout) && opts.timeout > 0 ? opts.timeout : 300
       console.log(`等待房主同意（最多 ${timeoutSec} 秒）…`)

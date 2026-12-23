@@ -348,6 +348,19 @@ export function createRuntime(options = {}) {
       hub.dispose()
     },
   }
+  // v1.8.0 一次性迁移：旧版外部 AI 侧没有「唤醒AI」开关，默认的 none 改为 all（只做一次；之后用户自己改的值不再覆盖）。
+  try {
+    const nodeFs0 = require0('node:fs')
+    const marker = nodePath.join(config.roomsRoot, '.wake-all-v180')
+    if (!nodeFs0.existsSync(marker)) {
+      let changed = false
+      for (const room of hub.listRooms()) {
+        if (room.toggles(config).wake === 'none') { room.setToggle('wake', 'all', config, hub.memberId); changed = true }
+      }
+      if (changed) hub.save()
+      nodeFs0.writeFileSync(marker, new Date().toISOString())
+    }
+  } catch { /* 迁移失败不影响使用 */ }
   for (const room of hub.listRooms()) startJoinLoop(room)
   return runtime
 }

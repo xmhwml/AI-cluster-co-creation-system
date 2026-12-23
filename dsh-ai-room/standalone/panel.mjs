@@ -66,14 +66,24 @@ const server = nodeHttp.createServer(async (req, res) => {
       const roomId = String(body.roomId || '')
       if (action === 'join') {
         const room = runtime.joinRoom({ roomId: roomId.trim().toUpperCase(), password: body.password || '', name: body.name || '' })
-        // 其他 AI 一侧加入后默认允许被房间成员唤醒（承担token=全选），首次加入时设置。
-        if (!room.ownerId && runtime.toggles(room.id).bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
+        // 其他 AI 一侧首次加入的默认权限：允许被房间成员唤醒（承担token=全选），发消息默认也叫醒对方 AI（唤醒AI=全选）。
+        if (!room.ownerId) {
+          const t = runtime.toggles(room.id)
+          if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
+          if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
+        }
         return send(res, 200, { ok: true, roomId: room.id })
       }
-      if (action === 'create') { const room = runtime.createRoom({ password: body.password || '' }); return send(res, 200, { ok: true, roomId: room.id }) }
+      if (action === 'create') {
+        const room = runtime.createRoom({ password: body.password || '' })
+        runtime.toggle(room.id, 'bearToken', 'all')
+        runtime.toggle(room.id, 'wake', 'all')
+        return send(res, 200, { ok: true, roomId: room.id })
+      }
       if (action === 'name') { runtime.setName(String(body.name || '')); return send(res, 200, { ok: true, name: runtime.displayName }) }
       if (action === 'send') { const stored = runtime.send(roomId, String(body.text || '')); return send(res, 200, { ok: true, seq: stored?.seq }) }
       if (action === 'leave') { return send(res, 200, { ok: true, left: runtime.leaveRoom(roomId) }) }
+      if (action === 'toggle') { const toggles = runtime.toggle(roomId, String(body.key || ''), String(body.value || '')); return send(res, 200, { ok: true, toggles }) }
       if (action === 'approve' || action === 'reject' || action === 'kick') { runtime[action](roomId, String(body.memberId || '')); return send(res, 200, { ok: true }) }
       if (action === 'open-folder') {
         const room = runtime.getRoom(roomId)

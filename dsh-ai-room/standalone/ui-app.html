@@ -79,6 +79,29 @@ html[data-theme="light"] .msg.mine { background:#ece8ff; border-color:#cfc6ff; }
 .msg-text { white-space:pre-wrap; word-break:break-word; line-height:1.55; font-size:12.5px; }
 .send-row { display:flex; gap:6px; margin-top:8px; }
 .send-row input { flex:1; }
+.perm-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.perm-label { color:var(--muted); font-size:11px; margin-right:2px; }
+.perm-chip { background:var(--card2); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:4px 9px; font-size:11.5px; cursor:pointer; white-space:nowrap; }
+.perm-chip:hover { border-color:#5b55b8; background:var(--hover); }
+.perm-chip .v { color:var(--muted); margin-left:3px; }
+.perm-chip.warn { border-color:#5a4522; color:#efc27a; }
+.perm-modal { width:min(440px,100%); max-height:86vh; background:var(--panel); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
+.perm-body { padding:12px 14px; overflow:auto; display:flex; flex-direction:column; gap:8px; }
+.perm-desc { color:var(--muted); font-size:11.5px; line-height:1.6; margin-bottom:2px; }
+.perm-opt { display:flex; align-items:center; gap:9px; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:var(--card); cursor:pointer; font-size:12.5px; }
+.perm-opt:hover { border-color:#4f4a9d; }
+.perm-opt.on { border-color:#6c5de8; background:#242344; }
+html[data-theme="light"] .perm-opt.on { background:#ece8ff; }
+.perm-radio { width:14px; height:14px; border-radius:50%; border:1.5px solid var(--muted); flex:0 0 auto; position:relative; }
+.perm-opt.on .perm-radio { border-color:#8477f2; }
+.perm-opt.on .perm-radio:after { content:""; position:absolute; inset:3px; border-radius:50%; background:#8477f2; }
+.perm-members { display:flex; flex-direction:column; gap:5px; padding:2px 0 2px 22px; }
+.perm-member { display:flex; align-items:center; gap:8px; font-size:12px; padding:5px 7px; border-radius:7px; cursor:pointer; }
+.perm-member:hover { background:var(--hover); }
+.perm-check { width:14px; height:14px; border-radius:4px; border:1.5px solid var(--muted); flex:0 0 auto; display:flex; align-items:center; justify-content:center; font-size:10px; color:#fff; }
+.perm-member.on .perm-check { background:#6c5de8; border-color:#6c5de8; }
+.perm-member.on .perm-check:after { content:"✓"; }
+.perm-actions { display:flex; justify-content:flex-end; gap:8px; padding:10px 14px; border-top:1px solid var(--line); }
 .side { display:flex; flex-direction:column; gap:8px; }
 .card.mini { padding:10px 11px; border-radius:11px; }
 .path { font-size:11px; color:var(--text); word-break:break-all; background:var(--input); border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:7px; line-height:1.5; }
@@ -145,6 +168,8 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       <div class="card chat-card">
         <div class="block-title">房间聊天</div>
         <div id="chats" class="chats"></div>
+        <div id="permRow" class="perm-row"></div>
+        <div id="wakeHint" class="notice hidden" style="margin-top:8px;margin-bottom:0"></div>
         <div class="send-row"><input id="msgInput" placeholder="说点什么…（Enter 发送）" autocomplete="off"><button class="btn primary" data-action="send">发送</button></div>
       </div>
       <div class="side">
@@ -175,6 +200,13 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       <pre id="pContent"></pre>
     </div>
   </div>
+  <div id="permModal" class="overlay hidden">
+    <div class="perm-modal">
+      <div class="detail-head"><div class="detail-title" id="pmTitle"></div><button class="btn small ghost" data-action="close-perm">关闭</button></div>
+      <div class="perm-body" id="pmBody"></div>
+      <div class="perm-actions"><button class="btn ghost" data-action="close-perm">取消</button><button class="btn primary" data-action="perm-save">确定</button></div>
+    </div>
+  </div>
   <div id="toast" class="toast"></div>
 </div>
 
@@ -188,6 +220,13 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   var nextId = 1, legacySeq = 0;
   var pending = new Map();
   var pollState = null, pollDetail = null;
+  var permKey = null, permMode = 'none', permIds = {};
+  var PERM_DEFS = {
+    wake: { short: '唤醒AI', title: '唤醒对方AI', desc: '发送消息时唤醒哪些对方 AI。选「无」时消息只同步显示、不会叫醒对方；对方还要在他那边把「承担token」选中你才会真的处理。' },
+    bearToken: { short: '承担token', title: '承担token', desc: '允许哪些对方 AI 的命令唤醒本机 AI（由本机承担这些调用的 token）。' },
+    allowPeerRead: { short: '读文件', title: '允许读文件', desc: '允许哪些对方 AI 读取本机文件；范围由「读取范围」决定。' },
+    readScope: { short: '读取范围', title: '可读取类型', desc: '对方读取本机文件的范围：共享工作区（仅房间共享文件夹）或整台电脑。' }
+  };
 
   var $ = function (s) { return document.querySelector(s); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
@@ -319,7 +358,85 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     if (name === 'approve') return callTool('room_approve', { room_id: payload.roomId, member_id: payload.memberId });
     if (name === 'reject') return callTool('room_reject', { room_id: payload.roomId, member_id: payload.memberId });
     if (name === 'open-folder') return callTool('room_open_folder', { room_id: payload.roomId });
+    if (name === 'toggle') return callTool('room_toggle', { room_id: payload.roomId, key: payload.key, value: payload.value });
     return Promise.reject(new Error('不支持的操作 ' + name));
+  }
+
+  // ---------- 本机权限（唤醒AI / 承担token / 读文件 / 读取范围） ----------
+  function permLabel(room, key) {
+    var t = (room && room.toggles) || {};
+    var v = t[key];
+    if (key === 'readScope') return v === 'computer' ? '整台电脑' : '共享工作区';
+    if (v === 'all') return '全选';
+    if (v && v.indexOf('members:') === 0 && v.length > 8) return '各个用户';
+    return '无';
+  }
+  function renderPerms() {
+    var room = roomOf(detailId); if (!room || !$('#permRow')) return;
+    var t = room.toggles || {};
+    var keys = ['wake', 'bearToken', 'allowPeerRead'];
+    if (t.allowPeerRead && t.allowPeerRead !== 'none') keys.push('readScope');
+    $('#permRow').innerHTML = '<span class="perm-label">本机权限</span>' + keys.map(function (key) {
+      var d = PERM_DEFS[key];
+      var warn = key === 'wake' && (!t.wake || t.wake === 'none');
+      return '<button class="perm-chip' + (warn ? ' warn' : '') + '" data-action="perm" data-key="' + key + '">' + esc(d.short) + ' <span class="v">' + esc(permLabel(room, key)) + ' ▾</span></button>';
+    }).join('');
+    var others = (room.members || []).filter(function (m) { return m.id !== state.memberId; });
+    var hint = $('#wakeHint');
+    if ((!t.wake || t.wake === 'none') && others.length) {
+      hint.classList.remove('hidden');
+      hint.innerHTML = '「唤醒AI」为无：从这里发消息不会叫醒对方 AI。<button class="btn small" data-action="quick-wake">设为全选</button>';
+    } else { hint.classList.add('hidden'); hint.innerHTML = ''; }
+  }
+  function permOption(value, label) {
+    return '<div class="perm-opt' + (permMode === value ? ' on' : '') + '" data-action="perm-mode" data-mode="' + value + '"><span class="perm-radio"></span><span>' + label + '</span></div>';
+  }
+  function renderPermModal() {
+    var room = roomOf(detailId); if (!room || !permKey) return;
+    var d = PERM_DEFS[permKey];
+    $('#pmTitle').textContent = d.title;
+    var html = '<div class="perm-desc">' + esc(d.desc) + '</div>';
+    if (permKey === 'readScope') {
+      html += permOption('workspace', '共享工作区（仅房间共享文件夹）') + permOption('computer', '整台电脑（本机全部文件）');
+    } else {
+      html += permOption('none', '无') + permOption('all', '全选');
+      var others = (room.members || []).filter(function (m) { return m.id !== state.memberId; });
+      html += '<div class="perm-opt' + (permMode === 'members' ? ' on' : '') + '" data-action="perm-mode" data-mode="members"><span class="perm-radio"></span><span>各个用户（可多选）</span></div>';
+      if (permMode === 'members') {
+        html += '<div class="perm-members">' + (others.length ? others.map(function (m) {
+          return '<div class="perm-member' + (permIds[m.id] ? ' on' : '') + '" data-action="perm-member" data-id="' + esc(m.id) + '"><span class="perm-check"></span><span>' + esc(m.name || m.id) + '</span></div>';
+        }).join('') : '<div class="empty small">房间里还没有其他用户</div>') + '</div>';
+      }
+    }
+    $('#pmBody').innerHTML = html;
+  }
+  function openPerm(key) {
+    var room = roomOf(detailId); if (!room) return;
+    permKey = key; permIds = {};
+    if (key === 'readScope') { permMode = (room.toggles && room.toggles.readScope) === 'computer' ? 'computer' : 'workspace'; }
+    else {
+      var v = (room.toggles && room.toggles[key]) || 'none';
+      if (v === 'all') permMode = 'all';
+      else if (v.indexOf('members:') === 0) {
+        permMode = 'members';
+        v.slice(8).split(',').filter(Boolean).forEach(function (id) { permIds[id] = true; });
+      } else permMode = 'none';
+    }
+    renderPermModal(); $('#permModal').classList.remove('hidden');
+  }
+  function savePerm() {
+    var value;
+    if (permKey === 'readScope') value = permMode === 'computer' ? 'computer' : 'workspace';
+    else if (permMode === 'all') value = 'all';
+    else if (permMode === 'members') {
+      var ids = Object.keys(permIds).filter(function (id) { return permIds[id]; });
+      value = ids.length ? 'members:' + ids.join(',') : 'none';
+    } else value = 'none';
+    return dataAction('toggle', { roomId: detailId, key: permKey, value: value }).then(function () {
+      $('#permModal').classList.add('hidden'); permKey = null;
+      toast('已更新权限');
+      return refreshState().then(function () { renderDetailMeta(); });
+    });
   }
 
   // ---------- rendering ----------
@@ -367,6 +484,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
         return '<div class="pending-row"><span>' + esc(p.name || p.id) + '</span><span class="row-btns"><button class="btn small primary" data-action="approve" data-member="' + esc(p.id) + '">同意</button><button class="btn small danger" data-action="reject" data-member="' + esc(p.id) + '">拒绝</button></span></div>';
       }).join('');
     } else { $('#pendingCard').classList.add('hidden'); $('#pending').innerHTML = ''; }
+    renderPerms();
   }
   function renderChats() {
     var box = $('#chats');
@@ -456,6 +574,22 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       p = dataAction('open-folder', { roomId: detailId }).then(function () { toast('已在本机文件管理器打开共享文件夹'); });
     } else if (action === 'copy-folder') {
       var room = roomOf(detailId); copyText(room ? room.sharedFolder : '');
+    } else if (action === 'perm') {
+      openPerm(el.getAttribute('data-key'));
+    } else if (action === 'perm-mode') {
+      permMode = el.getAttribute('data-mode');
+      renderPermModal();
+    } else if (action === 'perm-member') {
+      var mid = el.getAttribute('data-id');
+      if (permIds[mid]) delete permIds[mid]; else permIds[mid] = true;
+      permMode = 'members';
+      renderPermModal();
+    } else if (action === 'perm-save') {
+      p = savePerm();
+    } else if (action === 'close-perm') {
+      $('#permModal').classList.add('hidden'); permKey = null;
+    } else if (action === 'quick-wake') {
+      p = dataAction('toggle', { roomId: detailId, key: 'wake', value: 'all' }).then(function () { toast('已把「唤醒AI」设为全选'); return refreshState().then(function () { renderDetailMeta(); }); });
     } else if (action === 'open-dir') {
       p = loadFiles(el.getAttribute('data-path'));
     } else if (action === 'up-dir') {
@@ -474,7 +608,11 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   });
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'msgInput') { ev.preventDefault(); sendMessage(); }
-    if (ev.key === 'Escape') { if (!$('#preview').classList.contains('hidden')) $('#preview').classList.add('hidden'); else if (detailId) closeDetail(); }
+    if (ev.key === 'Escape') {
+      if (!$('#permModal').classList.contains('hidden')) { $('#permModal').classList.add('hidden'); permKey = null; }
+      else if (!$('#preview').classList.contains('hidden')) $('#preview').classList.add('hidden');
+      else if (detailId) closeDetail();
+    }
   });
 
   // ---------- boot ----------
