@@ -287,11 +287,16 @@ export class RoomHub {
         out.push(...cache.chats)
       } else {
         const raw = nodeFs.readFileSync(logPath, 'utf8')
+        const seenIds = new Set()
         for (const line of raw.split(/\r?\n/)) {
           if (!line.trim()) continue
           try {
             const m = JSON.parse(line)
-            if (m && m.kind === 'chat' && typeof m.text === 'string') out.push(m)
+            if (m && m.kind === 'chat' && typeof m.text === 'string') {
+              // 同一房间文件夹可能被多个本地进程（面板 / 值班桥 / MCP / CLI）同时写入，按消息 id 去重。
+              if (m.id) { if (seenIds.has(m.id)) continue; seenIds.add(m.id) }
+              out.push(m)
+            }
           } catch { /* skip bad line */ }
         }
         room._chatCache = { mtimeMs: stat.mtimeMs, size: stat.size, chats: out.slice() }
@@ -321,8 +326,16 @@ export class RoomHub {
     if (stored.kind === 'state') return stored // 成员状态是易逝数据：广播但不进日志/环形缓冲
     room.ring.push(stored)
     if (room.ring.length > RING_LIMIT) room.ring.shift()
-    appendLine(room, room.logFd, JSON.stringify(stored))
-    if (stored.kind === 'chat' && typeof stored.text === 'string') appendChatLine(room, stored)
+    // 跨进程去重落盘：多个本地进程共用同一房间目录时，同一条入站消息只允许写一次日志。
+    const lock = acquireLogLock(room)
+    try {
+      if (!logContainsId(room, stored.id)) {
+        appendLine(room, room.logFd, JSON.stringify(stored))
+        if (stored.kind === 'chat' && typeof stored.text === 'string') appendChatLine(room, stored)
+      }
+    } finally {
+      if (lock) { try { nodeFs.unlinkSync(lock) } catch { /* already gone */ } }
+    }
     if (stored.kind === 'member') applyMemberMsg(room, stored)
     return stored
   }
@@ -370,6 +383,53 @@ function appendChatLine(room, msg) {
   const who = msg.from ? `${msg.from.name}${msg.from.kind === 'ai' ? '（AI）' : ''}${msg.from.side === 'local' ? '' : '·对方'}` : 'system'
   const time = new Date(msg.ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })
   try { nodeFs.writeSync(room.transcriptFd, `\n**${time} ${who}**\n\n${String(msg.text).replace(/\r?\n/g, '\n\n')}\n`) } catch { /* best effort */ }
+}
+
+function sleepSync(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } catch { const end = Date.now() + ms; while (Date.now() < end) { /* spin */ } }
+}
+
+/** 房间日志的跨进程互斥锁（目录内 .room-log.lock，wx 创建；持有超过 5 秒视为残留锁）。 */
+function acquireLogLock(room, timeoutMs = 2000) {
+  const lockPath = nodePath.join(room.folder, '.room-log.lock')
+  const started = Date.now()
+  for (;;) {
+    try {
+      const fd = nodeFs.openSync(lockPath, 'wx')
+      nodeFs.closeSync(fd)
+      return lockPath
+    } catch (error) {
+      if (error?.code !== 'EEXIST') return null
+      try {
+        const stat = nodeFs.statSync(lockPath)
+        if (Date.now() - stat.mtimeMs > 5000) { try { nodeFs.unlinkSync(lockPath) } catch { /* raced */ } continue }
+      } catch { /* lock vanished */ }
+      if (Date.now() - started > timeoutMs) { try { nodeFs.unlinkSync(lockPath) } catch { /* gone */ } return null }
+      sleepSync(8)
+    }
+  }
+}
+
+/** 日志尾部是否已有同 id 消息（避免多个进程把同一条入站消息各写一遍）。 */
+function logContainsId(room, id) {
+  try {
+    const logPath = nodePath.join(room.folder, 'room-log.jsonl')
+    const stat = nodeFs.statSync(logPath)
+    const size = Math.min(stat.size, 256 * 1024)
+    if (size <= 0) return false
+    const fd = nodeFs.openSync(logPath, 'r')
+    let text = ''
+    try {
+      const buf = Buffer.alloc(size)
+      nodeFs.readSync(fd, buf, 0, size, stat.size - size)
+      text = buf.toString('utf8')
+    } finally { nodeFs.closeSync(fd) }
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      try { if (JSON.parse(line).id === id) return true } catch { /* partial line or bad json */ }
+    }
+  } catch { /* no log yet */ }
+  return false
 }
 
 function applyMemberMsg(room, msg) {
