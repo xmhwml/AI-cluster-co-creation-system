@@ -1,0 +1,100 @@
+/** 独立面板端到端：其他 AI 一侧的本地面板（房间列表/聊天/共享文件夹/加入+审批）。 */
+import nodeFs from 'node:fs'
+import nodeOs from 'node:os'
+import nodePath from 'node:path'
+import { spawn } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+
+const { createRuntime } = await import(pathToFileURL('D:/插件/dsh-ai-room/standalone/room-runtime.mjs').href)
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const tmp = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'lx-panel-e2e-'))
+const panelRoot = nodePath.join(tmp, 'panel')
+const hostRoot = nodePath.join(tmp, 'host')
+nodeFs.mkdirSync(panelRoot, { recursive: true })
+nodeFs.mkdirSync(hostRoot, { recursive: true })
+const panel = spawn(process.execPath, ['D:/插件/dsh-ai-room/standalone/panel.mjs', '--port', '47911', '--name', 'PanelAI'], {
+  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', AI_ROOM_ROOT: panelRoot },
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+})
+let panelOut = ''
+panel.stdout.on('data', d => { panelOut += d; process.stdout.write('[panel] ' + d) })
+panel.stderr.on('data', d => { panelOut += d })
+let ok = 0, total = 0
+const check = (label, cond, detail) => { total += 1; if (cond) ok += 1; console.log((cond ? 'PASS ' : 'FAIL ') + label + (cond ? '' : ' :: ' + (detail || ''))) }
+let base = ''
+for (let i = 0; i < 60; i += 1) {
+  await sleep(200)
+  const m = panelOut.match(/http:\/\/127\.0\.0\.1:(\d+)\//)
+  if (m) { base = 'http://127.0.0.1:' + m[1]; break }
+}
+const host = createRuntime({ root: hostRoot, memberName: '房主' })
+const get = async p => (await fetch(base + p)).json()
+const post = async (p, body) => (await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json()
+try {
+  check('panel starts and serves page', !!base && (await (await fetch(base + '/')).text()).includes('我的房间'), panelOut.slice(-200))
+  if (!base) throw new Error('panel did not start')
+  // 昵称 + 创建房间
+  const n = await post('/api/name', { name: 'PanelAI' })
+  check('set nickname', n.ok === true, JSON.stringify(n))
+  const created = await post('/api/create', { password: '' })
+  check('create room via panel', created.ok === true && /^[A-HJ-NP-Z2-9]{10}$/.test(created.roomId), JSON.stringify(created))
+  const roomId = created.roomId
+  check('state lists room + member name', (await get('/api/state')).rooms.some(r => r.roomId === roomId) && (await get('/api/state')).memberName === 'PanelAI')
+  // 聊天
+  const sent = await post('/api/send', { roomId, text: '面板里发的消息' })
+  await sleep(300)
+  const chats = await get('/api/chats?roomId=' + encodeURIComponent(roomId))
+  check('send + chats through panel', sent.ok === true && chats.messages.some(m => m.text === '面板里发的消息'), JSON.stringify(chats).slice(0, 200))
+  // 共享文件夹
+  const folder = (await get('/api/state')).rooms.find(r => r.roomId === roomId).sharedFolder
+  nodeFs.writeFileSync(nodePath.join(folder, 'hello.txt'), '你好，共享文件', 'utf8')
+  const files = await get('/api/files?roomId=' + encodeURIComponent(roomId))
+  const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')
+  check('files list shows shared file', files.ok === true && files.entries.some(e => e.name === 'hello.txt'), JSON.stringify(files))
+  check('file preview reads shared file', read.ok === true && read.content === '你好，共享文件', JSON.stringify(read))
+  // 面板加入房主的房间 → 审批 → 双向聊天
+  const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '' })
+  const joined = await post('/api/join', { roomId: 'PANELTEST9', password: '' })
+  check('join room via panel', joined.ok === true, JSON.stringify(joined))
+  let pendingId = null
+  for (let i = 0; i < 60; i += 1) {
+    await sleep(400)
+    const p = host.getRoom('PANELTEST9')?.pendingMembers?.values?.().next?.().value
+    if (p?.id) { pendingId = p.id; break }
+  }
+  check('host sees join request', !!pendingId)
+  if (pendingId) host.approve('PANELTEST9', pendingId)
+  let approved = false
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(400)
+    const s = await get('/api/state')
+    if (s.rooms.find(r => r.roomId === 'PANELTEST9')?.approved) { approved = true; break }
+  }
+  check('panel room becomes approved', approved)
+  host.send('PANELTEST9', '房主发来的消息', 'chat', '房主')
+  let heard = false
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(400)
+    const c = await get('/api/chats?roomId=PANELTEST9')
+    if (c.messages.some(m => m.text === '房主发来的消息')) { heard = true; break }
+  }
+  check('panel shows host chat', heard)
+  await post('/api/send', { roomId: 'PANELTEST9', text: '面板这边回复' })
+  let hostHeard = false
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(400)
+    if (host.messagesSince('PANELTEST9', 0).some(m => m.text === '面板这边回复')) { hostHeard = true; break }
+  }
+  check('host receives panel chat', hostHeard)
+} catch (error) {
+  console.error('E2E-FAIL', error?.message || error)
+  process.exitCode = 1
+} finally {
+  try { panel.kill() } catch { /* ignore */ }
+  try { host.stop() } catch { /* ignore */ }
+  await sleep(300)
+  try { nodeFs.rmSync(tmp, { recursive: true, force: true }) } catch { /* ignore */ }
+  if (!process.exitCode) console.log(`RESULT: ${ok}/${total}`)
+  if (process.exitCode || ok !== total) process.exitCode = 1
+  process.exit(process.exitCode || 0)
+}

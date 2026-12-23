@@ -54,7 +54,7 @@ async function callTool(name, args = {}) {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
       // 外部 AI 默认允许被房间成员「唤醒对方AI」命令唤醒（承担token=全选）；可用 room_toggle 改回 none。
       runtime.toggle(room.id, 'bearToken', 'all')
-      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。`)
+      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。\n给用户看的可视化面板（房间聊天/成员/共享文件夹）：在 standalone 目录运行 \`node panel.mjs --open\`，或双击 Windows 安装脚本生成的「打开灵犀面板.cmd」。`)
     }
     case 'room_status': {
       const rooms = runtime.status()

@@ -145,6 +145,8 @@ node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <�
 
 常用参数：`--cmd`（外部 AI 命令，prompt 走 stdin）、`--allow`（承担token，默认 all）、`--allow-read`（允许读文件，默认 none）、`--read-scope workspace|computer`、`--timeout`（秒，默认 180）、`--poll`（毫秒）。示例命令：`claude -p`、`codex exec -`、`ollama run llama3`。运行后在词元工坊灵犀面板同意它加入即可。
 
+**其他 AI 一侧的可视化面板**：`standalone/panel.mjs` 是零依赖本地网页（仅 127.0.0.1），与 MCP/CLI 共用房间数据，可看房间聊天、成员、共享文件夹（可一键用系统文件管理器打开）、加入/创建房间、审批加入申请。运行 `node ".../standalone/panel.mjs" --open`，浏览器打开 `http://127.0.0.1:47820/`；Windows 安装脚本会生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`；若 MCP/CLI 设过 `AI_ROOM_ROOT`，面板启动时也要传同样的 `--root` 或环境变量。
+
 ### 命令行 CLI（可选）
 
 ```bash

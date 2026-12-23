@@ -76,6 +76,21 @@ if ($nodeKind -eq 'electron') {
 }
 if ($nodeExe) { Say ("运行环境：{0}" -f $nodeExe) }
 
+# 本机可视化面板启动器：不装词元工坊也能在浏览器里看到房间聊天和共享文件夹。
+$panel = Join-Path $Root 'dsh-ai-room\standalone\panel.mjs'
+$panelPs1 = Join-Path $Root 'panel.ps1'
+$panelCmd = Join-Path $Root '打开灵犀面板.cmd'
+if ($DryRun) {
+  Say ("  [DryRun] 将生成面板启动器 {0}" -f $panelCmd)
+} elseif ($nodeExe) {
+  $ps = New-Object System.Collections.ArrayList
+  if ($nodeKind -eq 'electron') { [void]$ps.Add("`$env:ELECTRON_RUN_AS_NODE = '1'") }
+  [void]$ps.Add("& '" + ($nodeExe -replace "'", "''") + "' '" + ($panel -replace "'", "''") + "' --open")
+  [System.IO.File]::WriteAllText($panelPs1, (($ps -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+  $cmd = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0panel.ps1`"`r`nif errorlevel 1 pause`r`n"
+  [System.IO.File]::WriteAllText($panelCmd, $cmd, [System.Text.Encoding]::ASCII)
+}
+
 function Merge-McpConfig {
   param([string]$File, [string]$Name, [object]$Entry, [bool]$DryRun)
   if ($DryRun) { Say ("  [DryRun] 将写入/更新 {0}（mcpServers.{1}）" -f $File, $Name); return $true }
@@ -154,6 +169,10 @@ if ($targets.Count -gt 0) {
 Say ''
 Say '【怎么用】在客户端里对 AI 说：「用 room_join 加入房间 <房号>（密码 <密码>），然后…」；'
 Say '          让 AI 用 room_messages 收消息、room_send 发消息。'
+Say ''
+Say '【本机可视化面板】双击「%USERPROFILE%\\.lingxi\\打开灵犀面板.cmd」（或运行 node 面板里的 panel.mjs --open），'
+Say '  浏览器会打开 http://127.0.0.1:47820/ ：能看到房间聊天、成员和共享文件夹（可点「打开文件夹」），'
+Say '  不装词元工坊也能用；与 MCP / CLI 共用同一份房间数据。'
 Say ''
 Say '【想被房间里的「唤醒对方AI」自动叫醒（可选）】'
 Say '  1) 若你的 MCP 客户端支持 sampling：MCP 服务器会收到唤醒请求后自动用客户端模型回答，无需额外配置。'

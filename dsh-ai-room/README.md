@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.5.1.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.5.1.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.6.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.6.0.tgz`）
 
-拿到 `灵犀插件-v1.5.1.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.5.1.tgz`
+拿到 `灵犀插件-v1.6.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.6.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.5.1.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.6.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -97,6 +97,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
     node "<解压目录>/dsh-ai-room/standalone/bridge.mjs" --room <房号> --password <密码> --name "Claude" --cmd "claude -p"
     ```
     示例命令：`claude -p`、`codex exec -`、`ollama run llama3`；`--allow`/`--allow-read`/`--read-scope` 可调权限（默认 `bearToken=all`、`allowPeerRead=none`、`readScope=workspace`）。运行后在词元工坊灵犀面板同意它加入即可。
+
+**其他 AI 一侧的「灵犀面板」（独立面板）**：外部 AI 客户端没有词元工坊的侧栏，所以提供 `standalone/panel.mjs`（零依赖本地网页，只监听 127.0.0.1）——和 MCP/CLI 默认共用 `~/ai-rooms-mcp` 根目录，能看到**房间列表、聊天、成员、共享文件夹（可点「打开文件夹」）、加入/创建房间、审批申请**：
+
+```bash
+node "<解压目录>/dsh-ai-room/standalone/panel.mjs" --open
+# 浏览器打开 http://127.0.0.1:47820/（端口被占用会自动 +1）
+```
+
+Windows 一键脚本会自动生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`，双击即可。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`（Windows：`%USERPROFILE%\ai-rooms-mcp\room-<房号>`），面板房间详情里也显示并可一键打开。若 MCP/CLI 改过 `AI_ROOM_ROOT`，面板启动时也要用同样的 `--root` / `AI_ROOM_ROOT`。
 
 ### 方式 D：插件市场「发现 / Discover」（推荐给朋友）
 > **为什么朋友搜不到**：DSH 0.3.0-rc.3 本身**不带任何第三方插件目录**——插件页的搜索只搜「已安装」插件，「发现」只搜你添加过的索引源。所以严格说，任何第三方插件都不可能「开箱即被搜到」；只能让每个人一次性添加索引源（下面有自动脚本）。
