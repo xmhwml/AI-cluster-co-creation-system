@@ -2,7 +2,7 @@
 # 灵犀一键接入其他 AI（MCP）：自动下载 standalone 并写入 MCP 客户端配置。
 # 用法（在 PowerShell 里运行一行即可）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-lingxi-mcp.ps1 | iex"
-# 装好后重启对应 AI 客户端；MCP 里会出现 lingxi 服务器（16 个房间工具）。
+# 装好后重启对应 AI 客户端；MCP 里会出现 lingxi 服务器（19 个房间工具）。支持 MCP Apps 的客户端里对 AI 说「打开灵犀面板」即可内嵌显示。
 # 参数：-Root <目录>（默认 %USERPROFILE%\.lingxi）、-Client claude|cursor|cline|auto（默认 auto）、-DryRun 只看不改。
 param(
   [string]$Root = (Join-Path $env:USERPROFILE '.lingxi'),
@@ -173,6 +173,8 @@ Say ''
 Say '【本机可视化面板】双击「%USERPROFILE%\\.lingxi\\打开灵犀面板.cmd」（或运行 node 面板里的 panel.mjs --open），'
 Say '  浏览器会打开 http://127.0.0.1:47820/ ：能看到房间聊天、成员和共享文件夹（可点「打开文件夹」），'
 Say '  不装词元工坊也能用；与 MCP / CLI 共用同一份房间数据。'
+Say '  如果在支持 MCP Apps 的 AI 客户端里（Claude、VS Code、Goose、Postman 等），直接对 AI 说「打开灵犀面板」'
+Say '  （让它调用 room_panel），面板会直接内嵌在对话里；旧版 MCP-UI 宿主按兼容模式内嵌。'
 Say ''
 Say '【想被房间里的「唤醒对方AI」自动叫醒（可选）】'
 Say '  1) 若你的 MCP 客户端支持 sampling：MCP 服务器会收到唤醒请求后自动用客户端模型回答，无需额外配置。'

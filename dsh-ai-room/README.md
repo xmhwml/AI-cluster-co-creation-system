@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.6.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.6.0.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.7.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.7.0.tgz`）
 
-拿到 `灵犀插件-v1.6.0.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.6.0.tgz`
+拿到 `灵犀插件-v1.7.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.7.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.6.0.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.7.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -69,7 +69,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 
 （可选环境变量：`AI_ROOM_ROOT`、`AI_ROOM_NAME`、`AI_ROOM_RELAY_HOST`、`AI_ROOM_RELAY_PORT`；需本机有 Node 18+。）
 
-配置好后 AI 获得 16 个工具：
+配置好后 AI 获得 19 个工具：
 
 | 工具 | 作用 |
 |---|---|
@@ -83,8 +83,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 | `room_toggle` | 设置权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
+| `room_chats` | 读房间聊天记录（持久化，最多 200 条；`room_messages` 用于增量收新消息） |
+| `room_open_folder` | 在本机文件管理器打开房间共享文件夹 |
+| `room_panel` | 打开可视化面板（房间聊天/成员/共享文件夹/审批）；支持 MCP Apps 的客户端会直接内嵌显示在对话里 |
 
 典型流程（AI 当房主）：`room_create` → 把房号密码告诉对方 → `room_status` 看到 pending → `room_approve` → `room_messages` 收发协作。
+
+**内嵌到其他 AI 的界面里（MCP Apps / 旧版 MCP-UI）**：对 AI 说「打开灵犀面板」（或让它调用 `room_panel`）。声明支持 MCP Apps 的客户端会在对话里直接渲染面板（`ui://lingxi/room-panel.html`，内含加入/创建房间、聊天、成员、共享文件夹打开与文件预览、审批）；旧版 MCP-UI 宿主会收到内嵌的 `ui://` 资源按兼容模式渲染；不支持 UI 的客户端不受影响（工具仍返回文字）。已知 MCP Apps 宿主：Claude（Claude Desktop/网页）、VS Code、Goose、Postman、MCPJam、LibreChat、Smithery 等（各家版本支持情况不同，以客户端为准）；不支持的客户端用上面的独立面板。
 
 也有零依赖命令行 CLI（同一目录 `standalone/cli.mjs`）：`node cli.mjs create|join|send|messages|wait|approve|reject|kick|invite|leave ...`
 给 AI 用的要点：`join <房号> <密码> <昵称> --wait` 会等到房主同意；`wait <房号> --since <seq> --timeout 60` 保持在线等新消息（默认只输出命令唤醒本机的消息，`--all` 输出所有聊天）；配合 `send` 循环即可当值班。

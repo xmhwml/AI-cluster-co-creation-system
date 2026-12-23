@@ -120,7 +120,7 @@ https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-li
 
 （说明文件也随安装包分发：`install-lingxi-ai.md`。纯聊天网页 AI 不能自己执行安装。）
 
-配置好后，AI 会获得 16 个工具——**组员与房主能力齐全**（其他 AI 软件也能建房、审批、踢人）：
+配置好后，AI 会获得 19 个工具——**组员与房主能力齐全**（其他 AI 软件也能建房、审批、踢人）：
 
 | 工具 | 作用 |
 |---|---|
@@ -134,6 +134,11 @@ https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-li
 | `room_toggle` | 设置本机权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`；值为 `none` / `all` / `members:<成员id,成员id>`，`readScope` 为 `workspace` / `computer`） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
+| `room_chats` | 读房间聊天记录（持久化，最多 200 条） |
+| `room_open_folder` | 在本机文件管理器打开房间共享文件夹 |
+| `room_panel` | 打开可视化面板；支持 MCP Apps 的客户端会把面板直接内嵌在对话里 |
+
+**内嵌到其他 AI 界面**：调用 `room_panel`。客户端声明支持 MCP Apps（`capabilities.extensions["io.modelcontextprotocol/ui"]`）时，宿主通过 `resources/read` 读取 `ui://lingxi/room-panel.html` 并在对话里渲染（加入/创建房间、聊天、成员、共享文件夹、审批）；旧版 MCP-UI 宿主在工具结果里拿到内嵌资源按兼容模式渲染；不支持的客户端仍用独立面板。已知 MCP Apps 宿主包括 Claude、VS Code、Goose、Postman、MCPJam、LibreChat、Smithery 等（版本支持各异）。
 
 **外部 AI 被「唤醒对方AI」叫醒**：外部 AI 用 `room_join` 加入后默认「承担token=全选」（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：
 - 客户端支持 **MCP sampling**：MCP 服务器自动向客户端请求生成回答并发回房间（`AI_ROOM_SAMPLING=0` 可关闭）；

@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灵犀 · 房间面板</title>
+<style>
+:root {
+  --bg:#0f1013; --panel:#17191d; --card:#1c1f24; --card2:#22262d; --line:#2b3038; --text:#e8eaef; --muted:#9aa2af;
+  --accent:#8b7bf7; --accent2:#6d5ef0; --ok:#5fd08a; --warn:#e9b45c; --danger:#e26d75; --input:#101216; --hover:#282c34;
+}
+html[data-theme="light"] {
+  --bg:#f4f5f8; --panel:#ffffff; --card:#ffffff; --card2:#eef0f5; --line:#d9dde6; --text:#1b1f27; --muted:#5f6876;
+  --accent:#6a58e8; --accent2:#5a48d8; --ok:#1f9d5c; --warn:#b3730f; --danger:#cf3d4a; --input:#ffffff; --hover:#e9ecf2;
+}
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif; font-size:13.5px; }
+body { min-height:100vh; }
+button, input { font-family: inherit; font-size: 12.5px; }
+input { background:var(--input); border:1px solid var(--line); color:var(--text); border-radius:9px; padding:7px 10px; outline:none; min-width:0; }
+input:focus { border-color:#5b55b8; }
+.btn { background:var(--card2); border:1px solid var(--line); color:var(--text); border-radius:9px; padding:7px 12px; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:#4a4f5c; background:var(--hover); }
+.btn.primary { background:linear-gradient(180deg,#8477f2,#6c5de8); border-color:#6c5de8; color:#fff; }
+.btn.primary:hover { filter:brightness(1.07); background:linear-gradient(180deg,#8d81fa,#7364f0); }
+.btn.ghost { background:transparent; }
+.btn.danger { color:var(--danger); border-color:#6a3439; background:transparent; }
+.btn.small { padding:4px 9px; font-size:11.5px; border-radius:7px; }
+.app { max-width:1000px; margin:0 auto; padding:14px 14px 18px; }
+.hero { display:flex; align-items:center; justify-content:space-between; gap:12px; background:linear-gradient(140deg,#222638,#191b22); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+html[data-theme="light"] .hero { background:linear-gradient(140deg,#ffffff,#eef0f7); }
+.brand { display:flex; align-items:center; gap:10px; min-width:0; }
+.logo { width:36px; height:36px; border-radius:10px; background:linear-gradient(160deg,#8b7bf7,#5a4ad6); display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.logo svg { width:20px; height:20px; }
+.title { font-size:17px; font-weight:700; letter-spacing:.5px; }
+.sub { color:var(--muted); font-size:11.5px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hero-right { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11.5px; flex:0 0 auto; }
+.hero-right strong { color:var(--text); font-size:12.5px; max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; }
+.action-title { font-size:13px; font-weight:600; margin-bottom:2px; }
+.action-desc { color:var(--muted); font-size:11px; margin-bottom:8px; }
+.row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.row input { flex:1 1 100px; }
+.section-head { display:flex; align-items:baseline; justify-content:space-between; margin:16px 2px 8px; }
+.section-head h2 { font-size:13.5px; margin:0; font-weight:600; }
+.badge { background:var(--card2); color:var(--muted); border-radius:20px; padding:1px 7px; font-size:11px; font-weight:500; }
+.muted { color:var(--muted); font-size:11.5px; }
+.rooms { display:flex; flex-direction:column; gap:8px; }
+.room-card { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:11px; padding:10px 13px; cursor:pointer; }
+.room-card:hover { border-color:#4f4a9d; }
+.room-id { font-size:13.5px; font-weight:600; }
+.room-folder { color:var(--muted); font-size:11px; margin-top:4px; word-break:break-all; }
+.room-tags { display:flex; gap:5px; margin-top:6px; flex-wrap:wrap; }
+.tag { display:inline-block; background:var(--card2); border:1px solid var(--line); color:var(--muted); border-radius:20px; padding:1px 8px; font-size:10.5px; }
+.tag.accent { background:#2c2762; border-color:#443d8f; color:#c3bbff; }
+.tag.warn { background:#33291a; border-color:#5a4522; color:#efc27a; }
+.tag.danger { background:#33201f; border-color:#5a2e2d; color:#f0a0a5; }
+html[data-theme="light"] .tag.accent { background:#ece8ff; border-color:#cfc6ff; color:#4b3fbf; }
+html[data-theme="light"] .tag.warn { background:#fff3df; border-color:#f0d29a; color:#8a5a0a; }
+html[data-theme="light"] .tag.danger { background:#ffe9ea; border-color:#f3b9bd; color:#a62b36; }
+.chev { color:var(--muted); font-size:20px; line-height:1; }
+.empty { border:1px dashed var(--line); border-radius:11px; padding:16px 12px; text-align:center; color:var(--muted); font-size:12px; }
+.empty.small { padding:9px; font-size:11.5px; border:none; }
+.foot { color:var(--muted); font-size:10.5px; margin-top:14px; line-height:1.7; }
+.toast { position:fixed; left:50%; bottom:16px; transform:translate(-50%,12px); background:#2a2e38; border:1px solid #3d434f; color:#eef0f4; padding:7px 13px; border-radius:9px; font-size:11.5px; opacity:0; pointer-events:none; transition:.2s; z-index:99; max-width:85vw; }
+.toast.show { opacity:1; transform:translate(-50%,0); }
+.hidden { display:none !important; }
+.room-head { display:flex; align-items:center; gap:10px; margin-top:12px; }
+.room-title { font-size:14px; font-weight:600; }
+.room-grid { display:grid; grid-template-columns: 1fr 290px; gap:10px; margin-top:10px; align-items:start; }
+.chat-card { display:flex; flex-direction:column; }
+.block-title { font-size:11.5px; color:var(--muted); font-weight:600; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+.chats { height:300px; overflow-y:auto; background:var(--input); border:1px solid var(--line); border-radius:9px; padding:9px; }
+.msg { margin-bottom:8px; padding:7px 9px; border-radius:9px; background:var(--card); border:1px solid var(--line); max-width:94%; }
+.msg.mine { margin-left:auto; background:#242344; border-color:#38357a; }
+html[data-theme="light"] .msg.mine { background:#ece8ff; border-color:#cfc6ff; }
+.msg-meta { color:var(--muted); font-size:10.5px; margin-bottom:3px; }
+.msg-text { white-space:pre-wrap; word-break:break-word; line-height:1.55; font-size:12.5px; }
+.send-row { display:flex; gap:6px; margin-top:8px; }
+.send-row input { flex:1; }
+.side { display:flex; flex-direction:column; gap:8px; }
+.card.mini { padding:10px 11px; border-radius:11px; }
+.path { font-size:11px; color:var(--text); word-break:break-all; background:var(--input); border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:7px; line-height:1.5; }
+.files { display:flex; flex-direction:column; gap:2px; max-height:130px; overflow:auto; }
+.file-row { display:flex; gap:6px; align-items:center; background:transparent; border:none; color:var(--text); text-align:left; padding:4px 5px; border-radius:6px; cursor:pointer; font-size:12px; }
+.file-row:hover { background:var(--hover); }
+.members { display:flex; flex-direction:column; gap:4px; max-height:130px; overflow:auto; }
+.member-row { display:flex; align-items:center; gap:6px; font-size:12px; }
+.dot { width:6px; height:6px; border-radius:50%; background:#838c9c; flex:0 0 auto; }
+.dot.me { background:var(--accent); }
+.member-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pending-row { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; margin-bottom:5px; }
+.row-btns { display:flex; gap:4px; }
+.overlay { position:fixed; inset:0; background:rgba(5,6,9,.72); display:flex; align-items:center; justify-content:center; padding:18px; z-index:10; }
+.preview { width:min(820px,100%); max-height:88vh; background:var(--panel); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
+.detail-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; border-bottom:1px solid var(--line); }
+.preview pre { margin:0; padding:12px 14px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; line-height:1.6; background:var(--input); color:var(--text); }
+.notice { background:#2b2517; border:1px solid #5a4a24; color:#e9c98f; border-radius:9px; padding:8px 10px; font-size:11.5px; margin-top:10px; line-height:1.6; }
+html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; color:#7a5410; }
+@media (max-width: 820px) {
+  .actions { grid-template-columns:1fr; }
+  .room-grid { grid-template-columns:1fr; }
+  .chats { height:260px; }
+  .hero { align-items:flex-start; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="hero">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg></div>
+      <div style="min-width:0"><div class="title">灵犀</div><div class="sub" id="sub">多机 AI 协作 · 房间面板</div></div>
+    </div>
+    <div class="hero-right"><span>昵称</span><strong id="myName">—</strong><button class="btn small ghost" data-action="edit-name">修改</button><button class="btn small ghost" data-action="refresh" title="刷新">↻</button></div>
+  </header>
+
+  <div id="home">
+    <section class="actions">
+      <div class="card">
+        <div class="action-title">加入房间</div>
+        <div class="action-desc">输入房主分享的房间号和密码（需房主同意）</div>
+        <div class="row"><input id="joinRoomId" placeholder="房号（10 位）" maxlength="12" autocomplete="off"><input id="joinPassword" type="password" placeholder="密码（无则留空）"><button class="btn primary" data-action="join">申请加入</button></div>
+      </div>
+      <div class="card">
+        <div class="action-title">创建房间</div>
+        <div class="action-desc">作为房主开新房间（密码可选，至少 8 位含字母数字）</div>
+        <div class="row"><input id="newPassword" type="password" placeholder="房间密码（可选）"><button class="btn primary" data-action="create">创建房间</button></div>
+      </div>
+    </section>
+    <div class="section-head"><h2>我的房间 <span class="badge" id="roomCount">0</span></h2><span class="muted">点击房间查看聊天和共享文件夹</span></div>
+    <div id="rooms" class="rooms"></div>
+    <div class="foot" id="foot">正在连接…</div>
+  </div>
+
+  <div id="roomView" class="hidden">
+    <div class="room-head">
+      <button class="btn small ghost" data-action="back">‹ 返回</button>
+      <div><div class="room-title">房间 <span id="dRoomId"></span></div><div id="dStatus" class="muted" style="margin-top:2px"></div></div>
+      <span style="flex:1"></span>
+      <button class="btn small danger" data-action="leave">退出房间</button>
+    </div>
+    <div class="room-grid">
+      <div class="card chat-card">
+        <div class="block-title">房间聊天</div>
+        <div id="chats" class="chats"></div>
+        <div class="send-row"><input id="msgInput" placeholder="说点什么…（Enter 发送）" autocomplete="off"><button class="btn primary" data-action="send">发送</button></div>
+      </div>
+      <div class="side">
+        <div class="card mini">
+          <div class="block-title">共享文件夹</div>
+          <div id="dFolder" class="path"></div>
+          <div class="row"><button class="btn small" data-action="open-folder">打开文件夹</button><button class="btn small ghost" data-action="copy-folder">复制路径</button></div>
+        </div>
+        <div class="card mini">
+          <div class="block-title">文件 <button class="btn small ghost" data-action="up-dir" id="upBtn" style="margin-left:auto">上一级</button></div>
+          <div id="files" class="files"></div>
+        </div>
+        <div class="card mini">
+          <div class="block-title">成员 <span class="badge" id="dMemberCount">0</span></div>
+          <div id="members" class="members"></div>
+        </div>
+        <div class="card mini hidden" id="pendingCard">
+          <div class="block-title">加入申请（待审批）</div>
+          <div id="pending"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="preview" class="overlay hidden">
+    <div class="preview">
+      <div class="detail-head"><div class="block-title" id="pTitle" style="margin:0"></div><button class="btn small ghost" data-action="close-preview">关闭</button></div>
+      <pre id="pContent"></pre>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+</div>
+
+<script>
+(function () {
+  var state = { rooms: [], memberId: '', memberName: '' };
+  var detailId = null, chats = [], filesPath = '';
+  var mode = 'boot';
+  var hostCtx = null;
+  var toastTimer = null;
+  var nextId = 1, legacySeq = 0;
+  var pending = new Map();
+  var pollState = null, pollDetail = null;
+
+  var $ = function (s) { return document.querySelector(s); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function enc(s) { return encodeURIComponent(s == null ? '' : s); }
+  function toast(text) { var t = $('#toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtTime(ts) { if (!ts) return ''; var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function joinPath(base, name) { return base ? base + '/' + name : name; }
+  function roomOf(id) { var list = state.rooms || []; for (var i = 0; i < list.length; i++) if (list[i].roomId === id) return list[i]; return null; }
+
+  // ---------- transports ----------
+  function restApi(path, body) {
+    var opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+    return fetch('/api' + path, opts).then(function (res) { return res.json().catch(function () { return { ok: false, error: '返回格式错误' }; }); }).then(function (data) { if (!data || data.ok === false) throw new Error((data && data.error) || '请求失败'); return data; });
+  }
+  function postToHost(message) { try { window.parent.postMessage(message, '*'); } catch (e) { /* ignore */ } }
+  function rpc(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++;
+      var timer = setTimeout(function () { if (pending.has(id)) { pending.delete(id); reject(new Error('宿主响应超时')); } }, 20000);
+      pending.set(id, { resolve: function (v) { clearTimeout(timer); resolve(v); }, reject: function (e) { clearTimeout(timer); reject(e); } });
+      postToHost({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+    });
+  }
+  function textOf(result) {
+    if (!result || !Array.isArray(result.content)) return '';
+    return result.content.filter(function (c) { return c && c.type === 'text' && typeof c.text === 'string'; }).map(function (c) { return c.text; }).join('\n');
+  }
+  function normalizeResult(result) {
+    if (result == null) return {};
+    if (typeof result === 'string') { try { return JSON.parse(result); } catch (e) { return { text: result }; } }
+    if (result.isError) { throw new Error(textOf(result) || '工具调用失败'); }
+    if (result.structuredContent && typeof result.structuredContent === 'object') return result.structuredContent;
+    var text = textOf(result);
+    if (text) { try { var parsed = JSON.parse(text); if (parsed && typeof parsed === 'object') return parsed; } catch (e) { /* not JSON */ } }
+    return result;
+  }
+  function legacyCall(name, args) {
+    return new Promise(function (resolve, reject) {
+      var messageId = 'lx-' + (++legacySeq) + '-' + Date.now();
+      var key = 'legacy:' + messageId;
+      var timer = setTimeout(function () { if (pending.has(key)) { pending.delete(key); reject(new Error('当前客户端没有响应面板里的操作（旧版 MCP-UI 渲染）')); } }, 20000);
+      pending.set(key, { resolve: function (v) { clearTimeout(timer); resolve(v); }, reject: function (e) { clearTimeout(timer); reject(e); } });
+      postToHost({ type: 'tool', messageId: messageId, payload: { toolName: name, params: args || {} } });
+    });
+  }
+  function callTool(name, args) {
+    if (mode === 'mcp-apps') {
+      return rpc('tools/call', { name: name, arguments: args || {} }).then(function (result) {
+        if (result && result.isError) throw new Error(textOf(result) || (name + ' 失败'));
+        return normalizeResult(result);
+      });
+    }
+    if (mode === 'legacy') return legacyCall(name, args).then(normalizeResult);
+    return Promise.reject(new Error('面板还没有连接到 AI 客户端'));
+  }
+  function tryMcpApps() {
+    return new Promise(function (resolve) {
+      var id = nextId++;
+      var done = false;
+      var finish = function (ok) { if (done) return; done = true; clearTimeout(timer); if (!ok && pending.has(id)) pending.delete(id); resolve(ok); };
+      var timer = setTimeout(function () { finish(false); }, 900);
+      pending.set(id, {
+        resolve: function (result) { if (done) return; hostCtx = (result && result.hostContext) || {}; applyTheme(); finish(true); },
+        reject: function () { finish(false); }
+      });
+      postToHost({
+        jsonrpc: '2.0', id: id, method: 'ui/initialize',
+        params: {
+          capabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+          appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+          clientInfo: { name: 'lingxi-room-panel', version: '1.0.0' },
+          protocolVersion: '2026-01-26'
+        }
+      });
+    });
+  }
+  function applyTheme() {
+    var theme = null;
+    if (hostCtx && hostCtx.theme === 'light') theme = 'light';
+    else if (hostCtx && hostCtx.theme === 'dark') theme = 'dark';
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) theme = 'light';
+    if (theme) document.documentElement.setAttribute('data-theme', theme);
+    if (hostCtx && hostCtx.styles && hostCtx.styles.variables) {
+      try { Object.keys(hostCtx.styles.variables).forEach(function (k) { if (hostCtx.styles.variables[k]) document.documentElement.style.setProperty(k, hostCtx.styles.variables[k]); }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data) return;
+    if (data.jsonrpc === '2.0' && data.id !== undefined && data.method === undefined && (data.result !== undefined || data.error !== undefined)) {
+      var p = pending.get(data.id);
+      if (p) {
+        pending.delete(data.id);
+        if (data.error) p.reject(new Error(data.error.message || '宿主错误'));
+        else p.resolve(data.result);
+      }
+      return;
+    }
+    if (data.jsonrpc === '2.0' && data.method === 'ui/notifications/host-context-changed' && data.params) {
+      hostCtx = Object.assign({}, hostCtx || {}, data.params);
+      applyTheme();
+      return;
+    }
+    if (data.type === 'ui-message-received') return;
+    if (data.type === 'ui-message-response' && data.messageId) {
+      var key = 'legacy:' + data.messageId;
+      var waiting = pending.get(key);
+      if (!waiting) return;
+      pending.delete(key);
+      if (data.payload && data.payload.error) waiting.reject(new Error(String(data.payload.error.message || data.payload.error)));
+      else waiting.resolve(data.payload ? data.payload.response : undefined);
+    }
+  });
+
+  // ---------- data layer (same for rest / MCP Apps / legacy) ----------
+  function dataState() { return mode === 'rest' ? restApi('/state') : callTool('room_status', {}); }
+  function dataChats(roomId) { return mode === 'rest' ? restApi('/chats?roomId=' + enc(roomId)) : callTool('room_chats', { room_id: roomId, max: 200 }); }
+  function dataFiles(roomId, path) { return mode === 'rest' ? restApi('/files?roomId=' + enc(roomId) + '&path=' + enc(path || '')) : callTool('room_files_list', { room_id: roomId, path: path || '' }); }
+  function dataRead(roomId, path) { return mode === 'rest' ? restApi('/read?roomId=' + enc(roomId) + '&path=' + enc(path)) : callTool('room_files_read', { room_id: roomId, path: path }); }
+  function dataAction(name, payload) {
+    if (mode === 'rest') return restApi('/' + name, payload);
+    if (name === 'join') return callTool('room_join', { room_id: payload.roomId, password: payload.password, name: payload.name });
+    if (name === 'create') return callTool('room_create', { password: payload.password });
+    if (name === 'name') return callTool('room_set_name', { name: payload.name });
+    if (name === 'send') return callTool('room_send', { room_id: payload.roomId, text: payload.text });
+    if (name === 'leave') return callTool('room_leave', { room_id: payload.roomId });
+    if (name === 'approve') return callTool('room_approve', { room_id: payload.roomId, member_id: payload.memberId });
+    if (name === 'reject') return callTool('room_reject', { room_id: payload.roomId, member_id: payload.memberId });
+    if (name === 'open-folder') return callTool('room_open_folder', { room_id: payload.roomId });
+    return Promise.reject(new Error('不支持的操作 ' + name));
+  }
+
+  // ---------- rendering ----------
+  function refreshState() {
+    return dataState().then(function (data) {
+      state = { rooms: (data && data.rooms) || [], memberId: (data && data.memberId) || '', memberName: (data && data.memberName) || '' };
+      $('#myName').textContent = state.memberName || '—';
+      renderRooms();
+      if (detailId) { if (!roomOf(detailId)) closeDetail(); else renderDetailMeta(); }
+    }).catch(function () {});
+  }
+  function renderRooms() {
+    var box = $('#rooms'), rooms = state.rooms || [];
+    $('#roomCount').textContent = String(rooms.length);
+    if (!rooms.length) { box.innerHTML = '<div class="empty">还没有加入房间。点上面的「加入房间」填房号，或者「创建房间」开一个新房间。</div>'; return; }
+    box.innerHTML = rooms.map(function (r) {
+      var tags = [];
+      if (r.isOwner) tags.push('<span class="tag accent">房主</span>');
+      if (!r.approved && !r.kicked && !r.isOwner) tags.push('<span class="tag warn">等待房主同意</span>');
+      if (r.kicked) tags.push('<span class="tag danger">已被移出</span>');
+      if (r.pending && r.pending.length) tags.push('<span class="tag warn">待审批 ' + r.pending.length + '</span>');
+      tags.push('<span class="tag">成员 ' + ((r.members || []).length) + '</span>');
+      tags.push('<span class="tag">' + (r.relay ? '公网中继' : '中继连接中') + '</span>');
+      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-id">房间 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div><div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
+    }).join('');
+  }
+  function renderDetailMeta() {
+    var room = roomOf(detailId); if (!room) return;
+    $('#dRoomId').textContent = room.roomId;
+    var st = [];
+    st.push(room.isOwner ? '房主' : (room.kicked ? '已被移出' : (room.approved ? '已加入' : '等待房主同意')));
+    st.push(room.password ? '密码保护' : '无密码');
+    st.push('成员 ' + ((room.members || []).length));
+    st.push(room.relay ? '公网中继已连接' : '中继连接中…');
+    $('#dStatus').textContent = st.join(' · ');
+    $('#dFolder').textContent = room.sharedFolder || '';
+    $('#dMemberCount').textContent = String((room.members || []).length);
+    $('#members').innerHTML = (room.members || []).map(function (m) {
+      return '<div class="member-row"><span class="dot' + (m.side === 'local' ? ' me' : '') + '"></span><span class="member-name">' + esc(m.name) + (m.side === 'local' ? '（本机）' : '') + '</span>' + (m.kind === 'ai' ? '<span class="tag">AI</span>' : '') + '</div>';
+    }).join('') || '<div class="empty small">暂无成员</div>';
+    var pendingList = room.pending || [];
+    if (pendingList.length) {
+      $('#pendingCard').classList.remove('hidden');
+      $('#pending').innerHTML = pendingList.map(function (p) {
+        return '<div class="pending-row"><span>' + esc(p.name || p.id) + '</span><span class="row-btns"><button class="btn small primary" data-action="approve" data-member="' + esc(p.id) + '">同意</button><button class="btn small danger" data-action="reject" data-member="' + esc(p.id) + '">拒绝</button></span></div>';
+      }).join('');
+    } else { $('#pendingCard').classList.add('hidden'); $('#pending').innerHTML = ''; }
+  }
+  function renderChats() {
+    var box = $('#chats');
+    if (!chats.length) { box.innerHTML = '<div class="empty small">还没有消息。发一句话打个招呼吧。</div>'; return; }
+    var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = chats.map(function (m) {
+      var mine = m.from && state.memberId && m.from.id === state.memberId;
+      var isAi = m.from && m.from.kind === 'ai';
+      return '<div class="msg' + (mine ? ' mine' : '') + '"><div class="msg-meta">' + esc(m.from ? m.from.name : '?') + (isAi ? ' · AI' : '') + ' · ' + fmtTime(m.ts) + '</div><div class="msg-text">' + esc(m.text) + '</div></div>';
+    }).join('');
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }
+  function renderFiles(entries) {
+    var box = $('#files');
+    $('#upBtn').style.visibility = filesPath ? 'visible' : 'hidden';
+    if (!entries.length) { box.innerHTML = '<div class="empty small">共享文件夹是空的。让 AI 写入文件，或把文件放入共享文件夹。</div>'; return; }
+    box.innerHTML = entries.map(function (e) {
+      var p = joinPath(filesPath, e.name);
+      if (e.dir) return '<button class="file-row" data-action="open-dir" data-path="' + esc(p) + '">📁 ' + esc(e.name) + '</button>';
+      return '<button class="file-row" data-action="preview-file" data-path="' + esc(p) + '">📄 ' + esc(e.name) + '</button>';
+    }).join('');
+  }
+  function loadChats() { if (!detailId) return Promise.resolve(); return dataChats(detailId).then(function (d) { chats = (d && d.messages) || []; renderChats(); }); }
+  function loadFiles(path) {
+    if (!detailId) return Promise.resolve();
+    var target = path == null ? filesPath : path;
+    return dataFiles(detailId, target).then(function (d) { filesPath = target; renderFiles((d && d.entries) || []); });
+  }
+  function refreshDetail() { if (!detailId) return; loadChats().catch(function () {}); loadFiles(filesPath).catch(function () {}); refreshState(); }
+  function openRoom(id) {
+    detailId = id; chats = []; filesPath = '';
+    $('#home').classList.add('hidden'); $('#roomView').classList.remove('hidden');
+    renderDetailMeta(); $('#chats').innerHTML = ''; $('#files').innerHTML = '';
+    refreshDetail();
+  }
+  function closeDetail() {
+    detailId = null; filesPath = '';
+    $('#roomView').classList.add('hidden'); $('#home').classList.remove('hidden');
+    refreshState();
+  }
+  function sendMessage() {
+    var input = $('#msgInput'), text = input.value.trim(); if (!text || !detailId) return;
+    input.value = '';
+    dataAction('send', { roomId: detailId, text: text }).then(function () { return loadChats(); }).catch(function (e) { input.value = text; toast(e.message || String(e)); });
+  }
+  function copyText(value) {
+    if (!value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(function () { toast('已复制共享文件夹路径'); }).catch(function () { fallbackCopy(value); });
+    } else fallbackCopy(value);
+  }
+  function fallbackCopy(value) {
+    try {
+      var ta = document.createElement('textarea'); ta.value = value; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); toast('已复制共享文件夹路径');
+    } catch (e) { toast(value); }
+  }
+
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest ? ev.target.closest('[data-action]') : null; if (!el) return;
+    var action = el.getAttribute('data-action');
+    var p = null;
+    if (action === 'join') {
+      var roomId = ($('#joinRoomId').value || '').trim().toUpperCase();
+      if (!roomId) { toast('请填写房号'); return; }
+      p = dataAction('join', { roomId: roomId, password: $('#joinPassword').value || '', name: state.memberName || '' }).then(function () { $('#joinRoomId').value = ''; $('#joinPassword').value = ''; toast('已发送加入申请，等待房主同意'); return refreshState(); });
+    } else if (action === 'create') {
+      p = dataAction('create', { password: $('#newPassword').value || '' }).then(function (d) { $('#newPassword').value = ''; toast('房间已创建：' + (d && d.roomId ? d.roomId : '')); return refreshState().then(function () { if (d && d.roomId) openRoom(d.roomId); }); });
+    } else if (action === 'edit-name') {
+      var name = window.prompt('本机昵称（1-24 个字符）', state.memberName || '');
+      if (!name) return;
+      p = dataAction('name', { name: name }).then(function () { toast('昵称已修改'); return refreshState(); });
+    } else if (action === 'refresh') {
+      p = refreshState().then(function () { if (detailId) { refreshDetail(); } toast('已刷新'); });
+    } else if (action === 'open-room') {
+      openRoom(el.getAttribute('data-room'));
+    } else if (action === 'back') {
+      closeDetail();
+    } else if (action === 'send') {
+      sendMessage();
+    } else if (action === 'leave') {
+      if (!window.confirm('确定退出房间？本机会离开这个房间（共享文件夹保留）。')) return;
+      p = dataAction('leave', { roomId: detailId }).then(function () { toast('已退出房间'); closeDetail(); });
+    } else if (action === 'approve' || action === 'reject') {
+      p = dataAction(action, { roomId: detailId, memberId: el.getAttribute('data-member') }).then(function () { toast(action === 'approve' ? '已同意加入' : '已拒绝'); return refreshState(); });
+    } else if (action === 'open-folder') {
+      p = dataAction('open-folder', { roomId: detailId }).then(function () { toast('已在本机文件管理器打开共享文件夹'); });
+    } else if (action === 'copy-folder') {
+      var room = roomOf(detailId); copyText(room ? room.sharedFolder : '');
+    } else if (action === 'open-dir') {
+      p = loadFiles(el.getAttribute('data-path'));
+    } else if (action === 'up-dir') {
+      var parts = filesPath.split('/'); parts.pop(); p = loadFiles(parts.join('/'));
+    } else if (action === 'preview-file') {
+      var path = el.getAttribute('data-path');
+      p = dataRead(detailId, path).then(function (d) {
+        $('#pTitle').textContent = path;
+        $('#pContent').textContent = (d && d.tooLarge) ? ('文件过大（' + d.size + ' 字节）：' + (d.hint || '请用文件管理器打开')) : ((d && d.content != null) ? String(d.content) : '（空文件）');
+        $('#preview').classList.remove('hidden');
+      });
+    } else if (action === 'close-preview') {
+      $('#preview').classList.add('hidden');
+    }
+    if (p && p.catch) p.catch(function (e) { toast(e.message || String(e)); });
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target && ev.target.id === 'msgInput') { ev.preventDefault(); sendMessage(); }
+    if (ev.key === 'Escape') { if (!$('#preview').classList.contains('hidden')) $('#preview').classList.add('hidden'); else if (detailId) closeDetail(); }
+  });
+
+  // ---------- boot ----------
+  function reportSize() {
+    if (mode !== 'mcp-apps') return;
+    try { postToHost({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { width: document.documentElement.clientWidth, height: Math.ceil(document.documentElement.scrollHeight) } }); } catch (e) { /* ignore */ }
+  }
+  function startPolling() {
+    if (pollState) return;
+    pollState = setInterval(refreshState, 3000);
+    pollDetail = setInterval(function () { if (detailId) { loadChats().catch(function () {}); loadFiles(filesPath).catch(function () {}); } }, 2000);
+  }
+  (async function boot() {
+    if (window.parent === window) {
+      mode = (location.protocol === 'http:' || location.protocol === 'https:') ? 'rest' : 'standalone';
+    } else {
+      var ok = await tryMcpApps();
+      if (ok) {
+        mode = 'mcp-apps';
+        postToHost({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
+        if (window.ResizeObserver) { try { new ResizeObserver(reportSize).observe(document.body); } catch (e) { /* ignore */ } }
+        window.addEventListener('resize', reportSize);
+        setTimeout(reportSize, 300);
+      } else {
+        mode = 'legacy';
+      }
+    }
+    if (mode === 'rest') {
+      $('#sub').textContent = '多机 AI 协作 · 本机独立面板';
+      $('#foot').textContent = '这是本机的独立面板（仅 127.0.0.1 可访问）：不装词元工坊也能看到房间聊天、成员和共享文件夹；与 MCP 服务器 / CLI 共用同一目录。共享文件夹默认在「用户目录/ai-rooms-mcp/room-房号」，可在房间详情里点「打开文件夹」。';
+    } else if (mode === 'mcp-apps') {
+      $('#sub').textContent = '多机 AI 协作 · 已内嵌到当前 AI';
+      $('#foot').innerHTML = '面板已嵌入当前 AI。房间数据与 MCP / CLI 共用；共享文件夹路径在房间详情里，可点「打开文件夹」或用系统文件管理器打开。';
+    } else if (mode === 'legacy') {
+      $('#sub').textContent = '多机 AI 协作 · 已内嵌（兼容模式）';
+      $('#foot').innerHTML = '已按兼容方式嵌入当前 AI。如果你在这个面板里点击没有反应，说明该客户端只渲染界面、不支持交互；可以用独立面板：<code>node panel.mjs --open</code>（或双击「打开灵犀面板.cmd」）。';
+    } else {
+      $('#sub').textContent = '多机 AI 协作 · 房间面板';
+      $('#foot').innerHTML = '这是给 MCP 客户端内嵌使用的面板页面。在浏览器里请用独立面板：<code>node standalone/panel.mjs --open</code>（http://127.0.0.1:47820/）。';
+    }
+    applyTheme();
+    try {
+      await refreshState();
+    } catch (e) {
+      if (mode === 'legacy' || mode === 'mcp-apps') {
+        var notice = document.createElement('div'); notice.className = 'notice';
+        notice.textContent = '连接不上宿主：' + (e.message || e) + '（该客户端可能只渲染界面、不支持交互）。可用独立面板：node panel.mjs --open';
+        $('#home').insertBefore(notice, $('#home').firstChild);
+      }
+    }
+    startPolling();
+  })();
+})();
+</script>
+</body>
+</html>

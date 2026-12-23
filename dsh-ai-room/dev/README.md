@@ -22,6 +22,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `mcp-sampling-e2e.mjs` | 端到端（需中继）：外部 MCP 客户端声明 sampling → 加入房间 → 被唤醒 → 自动用客户端模型回答并回房间 | 通过 |
 | `cli-agent-e2e.mjs` | 端到端（需中继）：不用 MCP 的 AI 用 CLI 自助加入（`join --wait` 等房主同意）→ `send` → `wait` 收唤醒 → `messages` 读持久化记录 | 7/7 |
 | `panel-test.mjs` | 端到端（需中继）：其他 AI 一侧的独立面板——启动、改名、建房、聊天、文件列表/预览、加入房主房间并双向收发 | 12/12 |
+| `mcp-apps-test.mjs` | MCP Apps 协议：UI 资源/工具元数据/结构化返回；对 UI 客户端只返回文字+元数据，对普通客户端嵌入旧版 MCP-UI 资源 | 16/16 |
 | `mqtt-qos1-test.mjs` | QoS1 发布 / PUBACK / 订阅回环（需公网中继可达） | 5/5 |
 
 ## 手动联调脚本

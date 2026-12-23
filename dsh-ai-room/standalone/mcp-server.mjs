@@ -6,8 +6,16 @@
  * 环境变量：AI_ROOM_ROOT（房间根目录，默认 ~/ai-rooms-mcp）、AI_ROOM_NAME（本机显示名）、AI_ROOM_RELAY_HOST/PORT。
  */
 
+import nodeFs from 'node:fs'
+import nodePath from 'node:path'
+import { spawn } from 'node:child_process'
 import { createRuntime } from './room-runtime.mjs'
 import { createSamplingBridge } from '../lib/sampling-bridge.js'
+
+const UI_RESOURCE_URI = 'ui://lingxi/room-panel.html'
+const UI_MIME = 'text/html;profile=mcp-app'
+const UI_HTML = nodeFs.readFileSync(new URL('./ui-app.html', import.meta.url), 'utf8')
+let clientUi = false
 
 let sampler = null
 const runtime = createRuntime({
@@ -37,10 +45,16 @@ const toolDefs = [
   { name: 'room_kick', description: '（房主）把一个已加入的成员移出房间；被移除者的后续消息会被丢弃', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
   { name: 'room_invite', description: '生成邀请串（同一局域网/Tailscale 内可直连，绕过中继）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
   { name: 'room_leave', description: '退出一个房间（本机房间文件夹保留）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
+  { name: 'room_chats', description: '读取房间的聊天记录（持久化，最多 200 条；看完整历史用这个，room_messages 是增量收新消息）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, max: { type: 'number' } } } },
+  { name: 'room_open_folder', description: '在本机文件管理器里打开某个房间的共享文件夹（让用户直接看文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } }, required: ['room_id'] } },
+  { name: 'room_panel', description: '打开灵犀可视化面板（房间聊天/成员/共享文件夹/加入审批）。支持 MCP Apps 的客户端会在对话里直接显示面板；用户想看房间界面或共享文件夹时优先调用它。', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '要打开的房间，省略则自动选第一个' } } }, _meta: { ui: { resourceUri: UI_RESOURCE_URI }, 'ui/resourceUri': UI_RESOURCE_URI } },
 ]
 
 function textResult(text, isError = false) {
   return { content: [{ type: 'text', text: String(text) }], isError }
+}
+function dataResult(text, structured, isError = false) {
+  return { content: [{ type: 'text', text: String(text) }], structuredContent: structured, isError }
 }
 
 async function callTool(name, args = {}) {
@@ -48,27 +62,28 @@ async function callTool(name, args = {}) {
     case 'room_create': {
       const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
       runtime.toggle(room.id, 'bearToken', 'all')
-      return textResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`)
+      return dataResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_join': {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
       // 外部 AI 默认允许被房间成员「唤醒对方AI」命令唤醒（承担token=全选）；可用 room_toggle 改回 none。
       runtime.toggle(room.id, 'bearToken', 'all')
-      return textResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。\n给用户看的可视化面板（房间聊天/成员/共享文件夹）：在 standalone 目录运行 \`node panel.mjs --open\`，或双击 Windows 安装脚本生成的「打开灵犀面板.cmd」。`)
+      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n已默认把「承担token」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；想关闭可用 room_toggle bearToken=none。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_status': {
       const rooms = runtime.status()
-      if (rooms.length === 0) return textResult('尚未加入任何房间。用 room_create 或 room_join。')
-      return textResult(JSON.stringify(rooms, null, 2))
+      const structured = { ok: true, rooms, memberId: runtime.memberId, memberName: runtime.displayName }
+      if (rooms.length === 0) return dataResult('尚未加入任何房间。用 room_create 或 room_join。', structured)
+      return dataResult(JSON.stringify(rooms, null, 2), structured)
     }
     case 'room_set_name': {
       const clean = runtime.setName(String(args.name || ''))
-      return textResult(`昵称已设置为「${clean}」。房间成员列表与你发出的消息现在都显示这个名字。`)
+      return dataResult(`昵称已设置为「${clean}」。房间成员列表与你发出的消息现在都显示这个名字。`, { ok: true, name: clean })
     }
     case 'room_send': {
       const room = runtime.getRoom(args.room_id)
       const stored = runtime.send(room?.id, String(args.text ?? ''))
-      return textResult(`已发送（seq=${stored?.seq}）。对方 AI 处理后用 room_messages 收回复。`)
+      return dataResult(`已发送（seq=${stored?.seq}）。对方 AI 处理后用 room_messages 收回复。`, { ok: true, seq: stored?.seq })
     }
     case 'room_messages': {
       const room = runtime.getRoom(args.room_id)
@@ -83,16 +98,46 @@ async function callTool(name, args = {}) {
         return `[${m.seq}] ${who}: ${String(m.text ?? '').slice(0, 2000)}`
       })
       const nextSeq = runtime.currentSeq(room?.id)
-      return textResult((lines.length ? lines.join('\n') : '没有新消息') + `\n\n(当前最新 seq=${nextSeq}；下次把 since_seq 传这个值)`)
+      return dataResult((lines.length ? lines.join('\n') : '没有新消息') + `\n\n(当前最新 seq=${nextSeq}；下次把 since_seq 传这个值)`, { ok: true, messages, seq: nextSeq })
+    }
+    case 'room_chats': {
+      const room = runtime.getRoom(args.room_id)
+      if (!room) throw new Error('房间不存在；先 room_join 或 room_create')
+      const max = Math.max(1, Math.min(300, Number(args.max) || 200))
+      const messages = runtime.chats(room.id, max)
+      const lines = messages.map(m => `[${m.seq}] ${m.from?.name || '?'}${m.from?.kind === 'ai' ? '(AI)' : ''}: ${String(m.text ?? '').slice(0, 2000)}`)
+      return dataResult(lines.join('\n') || '(暂无聊天记录)', { ok: true, messages })
     }
     case 'room_files_list': {
       const entries = runtime.listFiles(args.room_id, args.path || '')
-      return textResult(entries.map(e => (e.dir ? '[目录] ' : '') + e.name).join('\n') || '(空)')
+      return dataResult(entries.map(e => (e.dir ? '[目录] ' : '') + e.name).join('\n') || '(空)', { ok: true, entries, path: args.path || '' })
     }
     case 'room_files_read': {
       const value = runtime.readFile(args.room_id, String(args.path || ''))
-      if (value.tooLarge) return textResult(`文件过大（${value.size} 字节），无法直接读取`)
-      return textResult(value.content || '(空文件)')
+      if (value.tooLarge) return dataResult(`文件过大（${value.size} 字节），无法直接读取`, { ok: true, tooLarge: true, size: value.size, hint: value.hint || '', path: String(args.path || '') })
+      return dataResult(value.content || '(空文件)', { ok: true, content: value.content || '', size: value.size, path: String(args.path || '') })
+    }
+    case 'room_open_folder': {
+      const room = runtime.getRoom(args.room_id)
+      if (!room) throw new Error('房间不存在')
+      const folder = nodePath.resolve(room.folder)
+      try {
+        const child = process.platform === 'win32'
+          ? spawn('explorer.exe', [folder], { detached: true, stdio: 'ignore' })
+          : process.platform === 'darwin' ? spawn('open', [folder], { detached: true, stdio: 'ignore' })
+            : spawn('xdg-open', [folder], { detached: true, stdio: 'ignore' })
+        child.on('error', () => {})
+        child.unref()
+      } catch { /* ignore */ }
+      return dataResult(`已在本机文件管理器打开：${folder}`, { ok: true, folder })
+    }
+    case 'room_panel': {
+      const rooms = runtime.status()
+      const target = args.room_id ? rooms.find(r => r.roomId === String(args.room_id)) : rooms[0]
+      const note = target ? `灵犀面板已打开（房间 ${target.roomId}）。` : '灵犀面板已打开。当前还没有加入房间，可在面板里加入或创建。'
+      const content = [{ type: 'text', text: note + (clientUi ? '' : '\n（当前客户端没有声明支持 MCP Apps 内嵌面板；若界面没有显示，可用独立面板：在 standalone 目录运行 node panel.mjs --open，或双击「打开灵犀面板.cmd」。）') }]
+      if (!clientUi) content.push({ type: 'resource', resource: { uri: UI_RESOURCE_URI, mimeType: UI_MIME, text: UI_HTML } })
+      return { content, structuredContent: { ok: true, roomId: target ? target.roomId : '' }, _meta: { ui: { resourceUri: UI_RESOURCE_URI } } }
     }
     case 'room_peer_list': {
       const room = runtime.getRoom(args.room_id)
@@ -168,13 +213,34 @@ async function handleLine(line) {
   const { id, method, params } = message
   if (method === 'initialize') {
     sampler.noteCapabilities(params)
-    write({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'lingxi-ai-room', version: '1.4.0' } } })
+    const uiExt = params?.capabilities?.extensions?.['io.modelcontextprotocol/ui']
+    clientUi = !!(uiExt && Array.isArray(uiExt.mimeTypes) && uiExt.mimeTypes.includes(UI_MIME))
+    write({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2024-11-05', capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'lingxi-ai-room', version: '1.7.0' } } })
     return
   }
   if (method === 'notifications/initialized' || String(method).startsWith('notifications/')) return
   if (method === 'ping') { write({ jsonrpc: '2.0', id, result: {} }); return }
   if (method === 'tools/list') {
     write({ jsonrpc: '2.0', id, result: { tools: toolDefs } })
+    return
+  }
+  if (method === 'resources/list') {
+    write({ jsonrpc: '2.0', id, result: { resources: [{ uri: UI_RESOURCE_URI, name: '灵犀房间面板', description: '灵犀房间聊天、成员、共享文件夹与加入审批的可视化面板（MCP Apps 内嵌）', mimeType: UI_MIME }] } })
+    return
+  }
+  if (method === 'resources/read') {
+    if (params?.uri !== UI_RESOURCE_URI) { write({ jsonrpc: '2.0', id, error: { code: -32602, message: '未知资源：' + String(params?.uri || '') } }); return }
+    write({
+      jsonrpc: '2.0', id,
+      result: {
+        contents: [{
+          uri: UI_RESOURCE_URI,
+          mimeType: UI_MIME,
+          text: UI_HTML,
+          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, permissions: { clipboardWrite: {} }, prefersBorder: true } },
+        }],
+      },
+    })
     return
   }
   if (method === 'tools/call') {
