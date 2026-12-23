@@ -18,17 +18,16 @@ const check = (label, cond, detail) => {
 
 // 1) 唤醒判定
 const selfId = 'm-me'
-const woken = (bearToken, extra = {}) => ({
+const woken = (extra = {}) => ({
   kind: 'chat', text: '帮我看看', from: { id: 'm-sender', name: '对方', kind: 'user', side: 'remote' }, wake: [selfId], ...extra,
 })
-const roomWith = bearToken => ({ toggles: () => ({ bearToken }) })
-check('wake + bearToken member allows wake', isWokenMessage(roomWith('members:m-sender'), {}, woken('members:m-sender'), selfId) === true)
-check('bearToken=none blocks wake', isWokenMessage(roomWith('none'), {}, woken('none'), selfId) === false)
-check('bearToken other member blocks wake', isWokenMessage(roomWith('members:m-other'), {}, woken('members:m-other'), selfId) === false)
-check('wake not including self blocks', isWokenMessage(roomWith('all'), {}, woken('all', { wake: ['m-other'] }), selfId) === false)
-check('message without wake blocks', isWokenMessage(roomWith('all'), {}, woken('all', { wake: undefined }), selfId) === false)
-check('peer AI message never wakes', isWokenMessage(roomWith('all'), {}, woken('all', { from: { id: 'm-sender', name: '对方', kind: 'ai', side: 'remote' } }), selfId) === false)
-check('non-chat message never wakes', isWokenMessage(roomWith('all'), {}, woken('all', { kind: 'file' }), selfId) === false)
+const roomWith = toggles => ({ toggles: () => toggles })
+check('wake targeting self allows wake', isWokenMessage(roomWith({ wake: 'all' }), {}, woken(), selfId) === true)
+check('legacy bearToken=none no longer blocks wake', isWokenMessage(roomWith({ wake: 'none', bearToken: 'none' }), {}, woken(), selfId) === true)
+check('wake not including self blocks', isWokenMessage(roomWith({ wake: 'all' }), {}, woken({ wake: ['m-other'] }), selfId) === false)
+check('message without wake blocks', isWokenMessage(roomWith({ wake: 'all' }), {}, woken({ wake: undefined }), selfId) === false)
+check('peer AI message never wakes', isWokenMessage(roomWith({ wake: 'all' }), {}, woken({ from: { id: 'm-sender', name: '对方', kind: 'ai', side: 'remote' } }), selfId) === false)
+check('non-chat message never wakes', isWokenMessage(roomWith({ wake: 'all' }), {}, woken({ kind: 'file' }), selfId) === false)
 
 // 2) 历史与提示词
 const room = {

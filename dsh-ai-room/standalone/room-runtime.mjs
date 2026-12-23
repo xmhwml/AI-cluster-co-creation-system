@@ -32,7 +32,6 @@ export function createRuntime(options = {}) {
   const config = {
     roomsRoot: options.root || nodePath.join(home, 'ai-rooms-mcp'),
     wakeForPeer: 'none',
-    bearTokenForPeer: 'none',
     allowPeerReadForPeer: 'none',
     peerReadScope: 'workspace',
     maxFileMB: options.maxFileMB || 64,

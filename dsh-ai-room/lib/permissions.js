@@ -12,7 +12,7 @@
  * @module ai-room/permissions
  */
 
-export const PERM_KEYS = ['wake', 'bearToken', 'allowPeerRead']
+export const PERM_KEYS = ['wake', 'allowPeerRead']
 export const PERMISSION_KEYS = [...PERM_KEYS, 'readScope']
 export const PERM_NONE = 'none'
 
@@ -87,15 +87,13 @@ export function selectorTargetIds(selector, members, selfId) {
   return []
 }
 
-/** 从旧版布尔 switch 迁移：allowPeerRead/fallback/autoReplyPeer → 新选择器。 */
+/** 从旧版布尔 switch 迁移：allowPeerRead/autoReplyPeer → 新选择器（bearToken 已废弃，忽略）。 */
 export function migrateLocalToggles(raw) {
   if (!raw || typeof raw !== 'object') return null
   const has = key => Object.prototype.hasOwnProperty.call(raw, key)
   const out = {}
   if (has('wake')) out.wake = normalizeSelector(raw.wake)
   else if (raw.autoReplyPeer === true) out.wake = 'all'
-  if (has('bearToken')) out.bearToken = normalizeSelector(raw.bearToken)
-  else if (raw.fallback === true) out.bearToken = 'all'
   if (has('allowPeerRead')) out.allowPeerRead = normalizeSelector(raw.allowPeerRead)
   else if (raw.allowPeerRead === true) out.allowPeerRead = 'all'
   if (has('readScope')) out.readScope = normalizeReadScope(raw.readScope)

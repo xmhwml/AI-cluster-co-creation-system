@@ -40,7 +40,7 @@ try {
   check('create room via panel', created.ok === true && /^[A-HJ-NP-Z2-9]{10}$/.test(created.roomId), JSON.stringify(created))
   const roomId = created.roomId
   const createdToggles = (await get('/api/state')).rooms.find(r => r.roomId === roomId)?.toggles || {}
-  check('new room defaults wake=all + bearToken=all', createdToggles.wake === 'all' && createdToggles.bearToken === 'all', JSON.stringify(createdToggles))
+  check('new room defaults wake=all and no bearToken', createdToggles.wake === 'all' && createdToggles.bearToken === undefined, JSON.stringify(createdToggles))
   const tg = await post('/api/toggle', { roomId, key: 'wake', value: 'none' })
   check('toggle wake via panel API', tg.ok === true && tg.toggles?.wake === 'none', JSON.stringify(tg))
   await post('/api/toggle', { roomId, key: 'wake', value: 'all' })
@@ -77,7 +77,7 @@ try {
   }
   check('panel room becomes approved', approved)
   const joinedToggles = (await get('/api/state')).rooms.find(r => r.roomId === 'PANELTEST9')?.toggles || {}
-  check('joined room defaults wake=all + bearToken=all', joinedToggles.wake === 'all' && joinedToggles.bearToken === 'all', JSON.stringify(joinedToggles))
+  check('joined room defaults wake=all and no bearToken', joinedToggles.wake === 'all' && joinedToggles.bearToken === undefined, JSON.stringify(joinedToggles))
   host.send('PANELTEST9', '房主发来的消息', 'chat', '房主')
   let heard = false
   for (let i = 0; i < 40; i += 1) {

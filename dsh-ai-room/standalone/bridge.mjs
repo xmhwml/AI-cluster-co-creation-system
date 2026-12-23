@@ -2,8 +2,8 @@
 /**
  * 灵犀值班桥：让任何「没有灵犀插件的 AI」也能被房间里的命令唤醒。
  *
- * 它作为房间成员加入房间，监听消息；当有人在消息里把「唤醒对方AI」选中本成员、
- * 且本成员的「承担token」允许发送者时，把请求交给外部 AI 命令（prompt 从 stdin 传入），
+ * 它作为房间成员加入房间，监听消息；当有人在消息里把「唤醒对方AI」选中本成员时，
+ * 把请求交给外部 AI 命令（prompt 从 stdin 传入），
  * 再把命令输出发回房间（AI 身份）。
  *
  * 用法：
@@ -15,7 +15,7 @@
  *
  * 其它参数：--root <目录>（默认 ~/ai-rooms-mcp）、--cwd <目录>（默认房间共享文件夹）、
  *   --poll <毫秒>（默认 1500）、--timeout <秒>（默认 180）、
- *   --allow <选择器>（承担token，默认 all）、--allow-read <选择器>（允许读文件，默认 none）、
+ *   --allow-read <选择器>（允许读文件，默认 none）、
  *   --read-scope workspace|computer（默认 workspace）、--wake <选择器>（默认 none）。
  */
 
@@ -41,7 +41,6 @@ const cwdOverride = arg('cwd', '')
 const root = arg('root', process.env.AI_ROOM_ROOT || undefined)
 const pollMs = Math.max(300, Number(arg('poll', '1500')) || 1500)
 const timeoutMs = Math.max(1000, (Number(arg('timeout', '180')) || 180) * 1000)
-const allow = arg('allow', 'all')
 const allowRead = arg('allow-read', 'none')
 const readScope = arg('read-scope', 'workspace')
 const wake = arg('wake', 'none')
@@ -62,9 +61,8 @@ const runtime = createRuntime({
 runtime.setName(name)
 const room = runtime.joinRoom({ roomId, password, name })
 
-// 值班桥的默认权限：允许房间里任何人用「唤醒对方AI」叫它（承担token=全选），文件默认不让读。
+// 值班桥的默认权限：文件默认不让读（旧 --allow/承担token 已废弃，被唤醒只看发送方「唤醒AI」）。
 try {
-  runtime.toggle(room.id, 'bearToken', allow)
   runtime.toggle(room.id, 'allowPeerRead', allowRead)
   runtime.toggle(room.id, 'readScope', readScope)
   runtime.toggle(room.id, 'wake', wake)

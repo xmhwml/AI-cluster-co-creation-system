@@ -11,7 +11,7 @@ const PARAMETERS = {
     sessionId: { type: 'string', description: '本机会话 id（bind/set_primary）。' },
     memberId: { type: 'string', description: '成员 id（approve/reject/kick）。' },
     password: { type: 'string', description: '房间密码（可选）。' },
-    toggleKey: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'], description: 'wake 唤醒对方AI；bearToken 承担token；allowPeerRead 允许读文件；readScope 可读取类型。' },
+    toggleKey: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'], description: 'wake 唤醒对方AI（我发消息时叫醒谁）；allowPeerRead 允许读文件；readScope 可读取类型。bearToken 已废弃（旧版兼容，不再生效）。' },
     toggleValue: { type: 'string', description: '权限选择：none 无 / all 全选 / members:<成员id,成员id> 各个用户（可多选）；readScope：workspace 共享工作区 / computer 整台电脑。' },
     invite: { type: 'string', description: '邀请串 airoom://房间号@地址|密钥。' },
     origin: { type: 'string', description: '对方 GUI 地址（直连）。' },
@@ -134,7 +134,7 @@ export function roomManageTool(deps) {
         } else if (action === 'toggle') {
           const room = hub.getRoom(String(args.roomId || ''))
           if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
-          else if (!['wake', 'bearToken', 'allowPeerRead', 'readScope', 'fallback', 'autoReplyPeer'].includes(args.toggleKey)) result = { ok: false, error: 'toggleKey 必须是 wake、bearToken、allowPeerRead 或 readScope' }
+          else if (!['wake', 'bearToken', 'allowPeerRead', 'readScope', 'fallback', 'autoReplyPeer'].includes(args.toggleKey)) result = { ok: false, error: 'toggleKey 必须是 wake、allowPeerRead 或 readScope（bearToken 已废弃）' }
           else {
             const toggles = room.setToggle(args.toggleKey, args.toggleValue, config, hub.memberId)
             hub.save()

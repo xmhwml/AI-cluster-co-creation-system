@@ -43,7 +43,7 @@ const toolDefs = [
   { name: 'room_files_read', description: '读取房间共享文件夹（本机副本）里的一个文本文件（≤256KB）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
   { name: 'room_peer_list', description: '请对方列出其允许读取的目录（对方需开启《允许对方AI读取电脑文件》）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
   { name: 'room_peer_read', description: '读取对方电脑上允许范围内的一个文件（结果自动落到本机房间文件夹 .from/ 下）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true }, peer: { type: 'string' } }, required: ['path'] } },
-  { name: 'room_toggle', description: '设置本机权限选择：wake（唤醒对方AI）/ bearToken（承担token，谁可以唤醒本机 AI）/ allowPeerRead（允许谁读取本机文件）/ readScope（workspace 共享工作区 / computer 整台电脑）。值：none 无 / all 全选 / members:<成员id,成员id> 各个用户（可多选）。', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'] }, value: { type: 'string' } }, required: ['key', 'value'] } },
+  { name: 'room_toggle', description: '设置本机权限选择：wake（唤醒AI：我发消息时叫醒哪些对方 AI；选中谁就会真的叫醒谁）/ allowPeerRead（允许谁读取本机文件）/ readScope（workspace 共享工作区 / computer 整台电脑）。值：none 无 / all 全选 / members:<成员id,成员id> 各个用户（可多选）。bearToken 已废弃（旧版兼容，不再生效）。', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'] }, value: { type: 'string' } }, required: ['key', 'value'] } },
   { name: 'room_approve', description: '（房主）同意某个加入申请；先用 room_status 查看 pending 里的申请者 id', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, member_id: { type: 'string', description: '待审批申请者的 id' } }, required: ['member_id'] } },
   { name: 'room_reject', description: '（房主）拒绝某个加入申请', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
   { name: 'room_kick', description: '（房主）把一个已加入的成员移出房间；被移除者的后续消息会被丢弃', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
@@ -65,19 +65,17 @@ async function callTool(name, args = {}) {
   switch (name) {
     case 'room_create': {
       const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
-      runtime.toggle(room.id, 'bearToken', 'all')
       runtime.toggle(room.id, 'wake', 'all')
       return dataResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_join': {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
-      // 外部 AI 首次加入默认：允许被房间成员唤醒（承担token=全选），发消息也默认叫醒对方 AI（唤醒AI=全选）；可用 room_toggle 改。
+      // 外部 AI 首次加入默认「唤醒AI=全选」：发消息默认叫醒对方 AI；可用 room_toggle 改。
       if (!room.ownerId) {
         const t = runtime.toggles(room.id)
-        if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
         if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
       }
-      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n首次加入默认把「承担token」和「唤醒AI」设为全选：房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答；你发消息时也会叫醒对方 AI（对方需允许你唤醒）。可用 room_toggle 修改。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
+      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n首次加入默认把「唤醒AI」设为全选：你发消息时会叫醒对方 AI；房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答。可用 room_toggle 修改。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
     }
     case 'room_status': {
       const rooms = runtime.status()

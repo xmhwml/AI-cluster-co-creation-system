@@ -6,18 +6,17 @@
  */
 
 import { spawn } from 'node:child_process'
-import { selectorAllows } from './permissions.js'
 
 /**
  * 这条消息是否在命令唤醒本成员：
- * chat、来自对方用户、wake 列表包含本机、且本机「承担token」选中了发送者。
+ * chat、来自对方用户、wake 列表包含本机（发送方「唤醒AI」选中了本机）。
+ * room / config 参数保留以兼容旧调用，不再用于门控（旧版「承担token」已废弃）。
  */
 export function isWokenMessage(room, config, msg, selfId) {
   if (!msg || msg.kind !== 'chat') return false
   if (msg.from?.kind !== 'user' || msg.from?.side !== 'remote') return false
   if (!Array.isArray(msg.wake) || !msg.wake.includes(selfId)) return false
-  const toggles = room.toggles ? room.toggles(config) || {} : {}
-  return selectorAllows(toggles.bearToken, msg.from?.id, selfId)
+  return true
 }
 
 /** 取最近的对话消息做上下文（跳过 state/quota/file 等非聊天消息）。 */

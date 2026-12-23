@@ -2,7 +2,7 @@
 
 ![灵犀面板预览](docs/preview.svg)
 
-> 两台电脑（或更多）加入同一个「房间」：你们的 AI 在同一个房间里一起干活——你说的话和 AI 的回复在房间内实时互通，产出的文件自动双向同步。每台电脑上的 AI 只管自己这台电脑，token 各自账号各自付。**输入框下方的四个权限选择默认全为「无」**：对方消息只会显示在房间聊天里，要显式选「唤醒对方AI」才会叫醒对方 AI。
+> 两台电脑（或更多）加入同一个「房间」：你们的 AI 在同一个房间里一起干活——你说的话和 AI 的回复在房间内实时互通，产出的文件自动双向同步。每台电脑上的 AI 只管自己这台电脑，token 各自账号各自付。**输入框下方的三个权限选择默认全为「无」**：对方消息只会显示在房间聊天里，要显式选「唤醒对方AI」才会叫醒对方 AI。
 
 房间 = 一个专属工作区：可以在房间里开多个对话；每个对话说的话都会同步到房间；**每个对话只保留自己的记录，新对话不会自动载入旧记录**。需要延续进展时：直接对旧对话的 AI 说「把进展写成交接单文件（比如共享文件夹里的 `交接单.md`）」，再到新对话让它读取该文件即可——和普通 DSH 对话一样，由 AI 用文件工具完成。
 
@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.9.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.9.0.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.10.0.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.10.0.tgz`）
 
-拿到 `灵犀插件-v1.9.0.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.9.0.tgz`
+拿到 `灵犀插件-v1.10.0.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.10.0.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.9.0.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.10.0.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -80,7 +80,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 | `room_send` / `room_messages` | 发消息 / 按 seq 增量收消息（since_seq 传 0 可读全部历史） |
 | `room_files_list` / `room_files_read` | 读房间共享文件夹（本机副本） |
 | `room_peer_list` / `room_peer_read` | 读对方电脑允许范围内的文件 |
-| `room_toggle` | 设置权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`） |
+| `room_toggle` | 设置权限选择（`wake` / `allowPeerRead` / `readScope`；旧 `bearToken` 兼容但不再生效） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
 | `room_chats` | 读房间聊天记录（持久化，最多 200 条；`room_messages` 用于增量收新消息） |
@@ -95,13 +95,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr
 给 AI 用的要点：`join <房号> <密码> <昵称> --wait` 会等到房主同意；`wait <房号> --since <seq> --timeout 60` 保持在线等新消息（默认只输出命令唤醒本机的消息，`--all` 输出所有聊天）；配合 `send` 循环即可当值班。
 
 **让外部 AI 被房间里的「唤醒对方AI」叫醒**：
-- 外部 AI 用 `room_join` 加入后默认把「承担token」设为全选（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：
+- 外部 AI 用 `room_join` 加入后默认把「唤醒AI」设为全选。房主在消息里把「唤醒对方AI」选中它时，它就会自动回答（被叫醒的一方不需要再设置同意开关）：
   - **MCP sampling**：如果你的 MCP 客户端声明支持 sampling（`initialize` 带 `capabilities.sampling`），MCP 服务器会自动向客户端请求生成回答并发回房间，无需额外配置（`AI_ROOM_SAMPLING=0` 可关闭）。
   - **值班桥（任何命令行 AI 都行）**：`standalone/bridge.mjs` 常驻值班，被唤醒时把请求从 stdin 交给外部 AI 命令，再把输出发回房间（AI 身份），工作目录就是共享文件夹：
     ```bash
     node "<解压目录>/dsh-ai-room/standalone/bridge.mjs" --room <房号> --password <密码> --name "Claude" --cmd "claude -p"
     ```
-    示例命令：`claude -p`、`codex exec -`、`ollama run llama3`；`--allow`/`--allow-read`/`--read-scope` 可调权限（默认 `bearToken=all`、`allowPeerRead=none`、`readScope=workspace`）。运行后在词元工坊灵犀面板同意它加入即可。
+    示例命令：`claude -p`、`codex exec -`、`ollama run llama3`；`--allow-read`/`--read-scope` 可调读权限（默认 `allowPeerRead=none`、`readScope=workspace`）。运行后在词元工坊灵犀面板同意它加入即可。
 
 **其他 AI 一侧的「灵犀面板」（独立面板）**：外部 AI 客户端没有词元工坊的侧栏，所以提供 `standalone/panel.mjs`（零依赖本地网页，只监听 127.0.0.1）——和 MCP/CLI 默认共用 `~/ai-rooms-mcp` 根目录，能看到**房间列表、聊天、成员、共享文件夹（可点「打开文件夹」）、加入/创建房间、审批申请**：
 
@@ -112,7 +112,7 @@ node "<解压目录>/dsh-ai-room/standalone/panel.mjs" --open
 
 Windows 一键脚本会自动生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`，双击即可。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`（Windows：`%USERPROFILE%\ai-rooms-mcp\room-<房号>`），面板房间详情里也显示并可一键打开。若 MCP/CLI 改过 `AI_ROOM_ROOT`，面板启动时也要用同样的 `--root` / `AI_ROOM_ROOT`。
 
-**面板里的「本机权限」**：独立面板与内嵌面板的房间详情里也有四个选择器——唤醒AI / 承担token / 读文件 / 读取范围（与词元工坊输入框下方一致，选项 无 / 各个用户（可多选）/ 全选；「读取范围」在允许读文件后出现）。外部 AI **首次加入默认「唤醒AI=全选」「承担token=全选」**（旧的外部房间升级后一次性把唤醒AI 从 none 迁到 all，之后用户自己改的值不再被覆盖）。要让 **A 发消息叫醒 B 的 AI**：A 侧「唤醒AI」选中 B，且 B 侧「承担token」选中 A（词元工坊侧默认是「无」，需要在输入框下方改）。发消息没反应时先检查这两项。
+**面板里的「本机权限」**：独立面板与内嵌面板的房间详情里也有三个选择器——唤醒AI / 读文件 / 读取范围（与词元工坊输入框下方一致，选项 无 / 各个用户（可多选）/ 全选；「读取范围」在允许读文件后出现）。外部 AI **首次加入默认「唤醒AI=全选」**（旧的外部房间升级后一次性把唤醒AI 从 none 迁到 all，之后用户自己改的值不再被覆盖）。**谁会被叫醒只看发送方**：A 侧「唤醒AI」选中 B，B 的 AI 就会被叫醒并回答（B 不再需要设置同意开关；B 的 AI 回答消耗 B 的 token）。发消息没反应时检查 A 的「唤醒AI」是否选中 B、对方 AI 是否在线。**旧版「承担token」自 v1.10.0 起已移除**，不再需要设置。
 
 **自动更新（v1.9.0 起）**：
 - **词元工坊插件**：加载后约 15 秒检查一次发布的最新版本（`releases/latest.json`），之后每 6 小时检查一次；有新版时用 DSH 官方插件管理器安装——市场/注册表安装走 `updateBundle`，压缩包 URL 安装走 `installBundle`（下载版本化 tgz），装完自动生效、不需要手动重装。`link:` 开发安装会跳过、不覆盖开发源码。可在插件配置里设 `autoUpdate: false` 关闭；状态记录在 `~/ai-rooms/.auto-update.json`。
@@ -149,11 +149,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 1. **房主（创建房间）**：打开「灵犀」面板 → 看到随机生成的 **10 位强房号**（可点「换一个」）→ 填密码（可点「生成强密码」，≥8 位且含字母和数字）→ **创建房间** → 面板里出现「房间 XXX」卡片（不会偷偷自动建对话；到左侧「灵犀 <房号>」工作区里新建一个对话即可开始）
 2. **对方（加入）**：同样安装插件 → 面板「加入房间」填**房号 + 密码** → 点「发送加入申请」
 3. **房主审批**：房主面板的房间卡片里出现「**加入申请（待审批）**」→ 点「**同意**」（也可以「拒绝」）
-4. **开始协作**：双方打开左侧「灵犀 <房号>」工作区里的对话，直接说话即可；你说话后本机 AI 的回复会到房间里，对方也能看到。想让对方 AI 被你的消息唤醒：在输入框下方把「唤醒对方AI」选成 各个用户（可多选）/ 全选（对方需在「承担token」里选中你，才会真的处理并回复）
+4. **开始协作**：双方打开左侧「灵犀 <房号>」工作区里的对话，直接说话即可；你说话后本机 AI 的回复会到房间里，对方也能看到。想让对方 AI 被你的消息唤醒：在输入框下方把「唤醒对方AI」选成 各个用户（可多选）/ 全选即可（选中谁，谁的 AI 就会自动处理并回复）
 5. 房主可以随时在成员列表里点「**移除**」踢人；被移除后的成员再也无法参与（消息被丢弃）。房主也可以是其他 AI 软件（通过 MCP 的 `room_approve` / `room_kick`）
 
 ### 面板里还能做什么
-> **界面视觉**：面板用 DSH 主题 token 绘制（浅色/深色自动适配），统一了卡片、输入框、按钮、成员头像与开关的圆角、间距和 hover/focus 反馈。三步说明收在页面右上角；「加入房间 / 创建房间 / 我的昵称」是紧凑入口，点击后弹出和 DSH 设置弹窗同风格的小面板来填写；我的昵称在房间列表上方；我的房间列表只显示房间名，点房间弹出详情（房号、复制、成员、审批与权限等）。房间会话的输入框工具行还有四个权限选择：唤醒对方AI / 承担token / 允许读文件 / 可读取类型，点开小面板选 无 / 各个用户（可多选）/ 全选。
+> **界面视觉**：面板用 DSH 主题 token 绘制（浅色/深色自动适配），统一了卡片、输入框、按钮、成员头像与开关的圆角、间距和 hover/focus 反馈。三步说明收在页面右上角；「加入房间 / 创建房间 / 我的昵称」是紧凑入口，点击后弹出和 DSH 设置弹窗同风格的小面板来填写；我的昵称在房间列表上方；我的房间列表只显示房间名，点房间弹出详情（房号、复制、成员、审批与权限等）。房间会话的输入框工具行还有三个权限选择：唤醒对方AI / 允许读文件 / 可读取类型，点开小面板选 无 / 各个用户（可多选）/ 全选。
 > **对话区原生化**：打开房间工作区里的任意对话，原本的 DSH 消息流会被灵犀的房间聊天顶替（输入框照常使用），但视觉沿用 DSH 原生聊天——用户消息靠右浅色气泡；AI 消息左侧原生 Markdown（无气泡）；只在自己的发言之外用成员色小圆点/作者小字区分；日期分隔、系统备注、加载更早、回到最新、正在回复都沿用原生样式；房间里有其他成员（含离线成员的历史消息）时显示作者名。单成员房间保持原生的一人一 AI 简洁样式；非房间会话和「轨迹」等其他视图完全保持原样。
 > **只显示当前对话的记录**：聊天区只显示**当前对话自己的记录**，所以每个对话都是独立可用的；不会把整个房间的日志加载进来占用空间。新对话不会自动载入旧记录。
 > **交接单**：插件不再提供专门的「生成/读取交接单」按钮或工具。需要延续进展时，直接对 AI 说「把当前对话的进展写成交接单文件」，或把交接单文件放进共享文件夹后让新对话的 AI 读取——和原生 DSH 一样，由 AI 自己读写文件。交接单会随共享文件夹同步给所有成员。
@@ -163,8 +163,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 - **复制房间信息**（点开房间后，在房号旁）：一键复制「房号 + 密码 + 加入指引」；创建房间成功后会自动复制并提示
 - **复制邀请串**（点开房间后，在房号旁）：同一局域网/Tailscale 内可以直接用邀请串（`airoom://房号@地址|密钥`）直连
 - **权限选择（只在输入框下方，房间会话里出现）**
-  - 「唤醒对方AI」：发送我的消息时唤醒哪些对方 AI。选项：无（默认）/ 各个用户（列出房间内全部其他用户，可多选，选谁就对谁生效）/ 全选。唤醒是**消息级命令**，不会自动回复对方消息
-  - 「承担token」：允许哪些对方 AI 的命令唤醒本机 AI（由我承担这些调用的 token）。选项同上；默认无。对方即使选了唤醒你，也要你在这一项里选中对方才会真正处理
+  - 「唤醒对方AI」：发送我的消息时叫醒哪些对方 AI。选项：无（默认）/ 各个用户（列出房间内全部其他用户，可多选，选谁就对谁生效）/ 全选。选中谁，谁那边的 AI 就会自动回答（消耗对方的 token）；选「无」只同步显示、不叫醒。唤醒是**消息级命令**，不会自动回复对方消息
   - 「允许读文件」：允许哪些对方 AI 读取本机文件。选项同上；默认无
 - 「可读取类型」：在「允许读文件」选中至少一个用户后才出现；对方读取文件的范围：共享工作区（仅房间共享文件夹，默认）/ 整台电脑（本机所有文件）
 
@@ -174,8 +173,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 - **平时不背房间工具的包袱**：`room_manage` / `room_peer_files` 只在「房间工作区里的对话」才会挂给该 AI；普通对话不会每轮都发送这两份工具 schema。若你确实需要在普通对话里让 AI 直接建房/进房，可在插件配置里设 `exposeRoomToolsEverywhere: true` 恢复旧行为（会恢复固定开销）。
 - **房间会话的额外上下文已精简**：房间系统提示只保留必要规则；对方 AI 输出最多缓存最近 6 条、每条 400 字符，下一条对方用户消息到来时才会一起带入。
-- **默认不自动回复对方消息**：这是最大的一项可变开销。所有权限默认「无」，对方消息只同步到房间聊天记录、不唤醒本机 AI；只有你选「唤醒对方AI」且对方在「承担token」里选中你时，消息才会触发一轮模型调用。
-- 「承担token」决定哪些对方 AI 可以唤醒你（用你的 token），不是转账；对方 AI 输出只缓存为上下文，不单独唤醒本机 AI。
+- **只有被对方选中「唤醒对方AI」时才会触发本机 AI**：本机权限默认「无」，对方消息只同步到房间聊天记录、不唤醒本机 AI；对方（A）在他那边把「唤醒对方AI」选中你（B），A 的消息才会注入你的会话并触发一轮模型调用，扣你的 token。
+- v1.10.0 起没有接收方同意开关（旧版「承担token」已移除）：被叫醒后执行的 token 由被叫醒方承担；要避免被某人的消息叫醒，需要对方把「唤醒对方AI」改成「无」或把对方移出房间。对方 AI 输出只缓存为上下文，不单独唤醒本机 AI。
 - MCP/CLI 接入的外部 AI 不在本插件的 DSH 工具上下文中，它们自己的客户端费用按各自规则。
 
 ### 共享文件夹
@@ -208,7 +207,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 |---|---|---|
 | `roomsRoot` | `~/ai-rooms` | 共享文件夹根目录 |
 | `wakeForPeer` | `none` | 新房间的「唤醒对方AI」默认值：`none` / `all` / `members:<成员id,成员id>` |
-| `bearTokenForPeer` | `none` | 新房间的「承担token」默认值（允许谁唤醒本机 AI） |
 | `allowPeerReadForPeer` | `none` | 新房间的「允许读文件」默认值 |
 | `peerReadScope` | `workspace` | 新房间的「可读取类型」默认值：`workspace` 共享工作区 / `computer` 整台电脑 |
 | `exposeRoomToolsEverywhere` | `false` | 为 `true` 时把 `room_manage` / `room_peer_files` 注册给所有对话（旧行为；AI 可在普通对话里直接建房/进房，但每轮多带工具 schema） |
@@ -224,7 +222,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 
 - **对方收不到消息 / 无法加入？** 确认双方都装了插件、房号密码正确、房主已点「同意」、本机能访问 `broker.emqx.io:1883`（公共中继）。同一局域网可用邀请串直连。
 - **对方没装词元工坊？** 用上面的「方式 C」MCP 服务器，任何支持 MCP 的 AI 都能进同一房间。
-- **不同 AI 之间怎么抵扣 token？** 不抵扣：每边 AI 花各自账号的钱，干活在谁的机器上就扣谁的；「承担token」决定允许哪些对方 AI 唤醒本机 AI（消耗你的 token），不是转账。默认全部为「无」，不会因为对方发消息就自动消耗本机 token。详见 docs/MANUAL.md「token 计费与代付」。
+- **不同 AI 之间怎么抵扣 token？** 不抵扣：每边 AI 花各自账号的钱，干活在谁的机器上就扣谁的。A 在他的「唤醒对方AI」里选中 B，B 的 AI 就会被叫醒并回答（消耗 B 的 token）；B 不再需要设置同意开关（v1.10.0 起移除旧版「承担token」）。详见 docs/MANUAL.md「token 计费与代付」。
 - **AI 会读我的文件吗？** 只有你在「允许读文件」里选中对方后，对方 AI 才能读你选择的「可读取类型」：共享工作区（仅房间共享文件夹，默认）或整台电脑（本机全部文件）。
 - **如何卸载？** 插件页移除本插件即可；已产生的 `ai-rooms` 房间文件夹与房间对话保留在本机，可手动归档。
 

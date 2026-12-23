@@ -48,10 +48,10 @@ try {
   let cliState = null
   for (let i = 0; i < 20; i += 1) {
     cliState = host.getRoom(roomId).memberState.get(pendingId)
-    if (cliState?.bearToken === 'all') break
+    if (cliState?.wake === 'all') break
     await sleep(300)
   }
-  check('cli join sets bearToken=all for external AI', cliState?.bearToken === 'all', JSON.stringify(cliState))
+  check('cli join sets wake=all for external AI', cliState?.wake === 'all' && cliState?.bearToken === undefined, JSON.stringify(cliState))
   // 2) send 送达
   const sendRes = await runCli(['send', roomId, '来自CLI的问候'])
   check('cli send exits 0', sendRes.code === 0, sendRes.err.slice(-200))

@@ -10,7 +10,7 @@
  *       （保持在线等新消息；默认只输出命令唤醒本机的消息，--all 输出全部新聊天；配合循环调用即可当值班）
  *   node standalone/cli.mjs files <房号> [子路径]
  *   node standalone/cli.mjs read <房号> <相对路径>
- *   node standalone/cli.mjs toggle <房号> <wake|bearToken|allowPeerRead|readScope> <none|all|members:<id,id>|workspace|computer>
+ *   node standalone/cli.mjs toggle <房号> <wake|allowPeerRead|readScope> <none|all|members:<id,id>|workspace|computer>
  *   node standalone/cli.mjs approve <房号> <成员id>   （房主同意加入申请）
  *   node standalone/cli.mjs reject <房号> <成员id>    （房主拒绝加入申请）
  *   node standalone/cli.mjs kick <房号> <成员id>      （房主移除成员）
@@ -56,16 +56,14 @@ try {
     console.log(JSON.stringify(rooms, null, 2))
   } else if (cmd === 'create') {
     const room = runtime.createRoom({ password: args[0] || '', roomId: args[1] || undefined })
-    runtime.toggle(room.id, 'bearToken', 'all')
     runtime.toggle(room.id, 'wake', 'all')
     console.log(`房间 ${room.id} 已创建${room.password ? '（密码保护）' : ''}。共享文件夹：${room.folder}`)
   } else if (cmd === 'join') {
     const room = runtime.joinRoom({ roomId: args[0], password: args[1] || '', name: args[2] || '' })
     console.log(`已加入房间 ${room.id}。共享文件夹：${room.folder}`)
-    // 首次加入的外部 AI 默认「承担token=全选」「唤醒AI=全选」：既能被叫醒，发消息默认也叫醒对方 AI。
+    // 首次加入的外部 AI 默认「唤醒AI=全选」：发消息默认叫醒对方 AI。
     if (!room.ownerId) {
       const t = runtime.toggles(room.id)
-      if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
       if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
     }
     if (flags.has('--wait')) {

@@ -125,9 +125,9 @@ const fakeState = {
       localSessionId: 'session-a', workspaceId: 'ws-1', sessions: ['session-a', 'session-b'],
       quotaOk: true, relay: true, isOwner: true, ownerId: 'm-me', approved: true, kicked: false,
       pending: [{ id: 'm-peer', name: 'PeerName', machine: 'mock-machine' }],
-      toggles: { wake: 'all', bearToken: 'members:m-peer', allowPeerRead: 'all', readScope: 'computer' },
+      toggles: { wake: 'all', allowPeerRead: 'all', readScope: 'computer' },
       peers: [], members: [
-        { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', bearToken: 'all', allowPeerRead: 'all' },
+        { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local', ai: 'LAPTOP', quota: '未知', allowPeerRead: 'all' },
         { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
       ],
     },
@@ -172,7 +172,7 @@ try {
   const composer = registered['conversation.input.left']
   const composerRoom = {
     roomId: 'KXANSWSAQ4', name: '', myMemberId: 'm-me',
-    toggles: { wake: 'members:m-peer,m-peer2', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
+    toggles: { wake: 'members:m-peer,m-peer2', allowPeerRead: 'none', readScope: 'workspace' },
     members: [
       { id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' },
       { id: 'm-peer', name: 'PeerName', kind: 'owner', side: 'remote' },
@@ -185,9 +185,9 @@ try {
   const permTree = composer({ sessionId: 'session-a' })
   walk(permTree)
   const permText = texts.join(' ')
-  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('无') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
+  check('composer permission selectors render for a room session', permText.includes('唤醒对方AI') && !permText.includes('承担token') && permText.includes('允许读文件') && permText.includes('无') && permText.includes('全选') && permText.includes('各个用户（可多选，选谁就对谁生效）') && permText.includes('PeerName、PeerTwo'), permText.slice(0, 700))
   const chipLabels = () => hostNodes.filter(n => n.type === 'button' && String(n.props?.className || '').includes('lx-perm-chip')).map(n => nodeText(n))
-  check('read scope selector is hidden while no peer is allowed to read files', chipLabels().length === 3 && !chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
+  check('read scope selector is hidden while no peer is allowed to read files', chipLabels().length === 2 && !chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
   const readRoom = { ...composerRoom, toggles: { ...composerRoom.toggles, allowPeerRead: 'members:m-peer', readScope: 'workspace' } }
   beginHooks([readRoom])
   texts = []
@@ -196,11 +196,11 @@ try {
   walk(readTree)
   const readText = texts.join(' ')
   check('read scope selector appears once a peer is allowed to read files', readText.includes('可读取类型') && readText.includes('共享工作区') && readText.includes('整台电脑'), readText.slice(0, 700))
-  check('read scope chip is shown after a peer is allowed to read files', chipLabels().length === 4 && chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
+  check('read scope chip is shown after a peer is allowed to read files', chipLabels().length === 3 && chipLabels().some(t => t.includes('读取范围')), JSON.stringify(chipLabels()))
   // 房间里只有自己且选的是「全选」时，只能有一个「当前」（不能「无」和「全选」同时标当前）
   const soloRoom = {
     roomId: 'SOLOROOM12', name: '', myMemberId: 'm-me',
-    toggles: { wake: 'all', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' },
+    toggles: { wake: 'all', allowPeerRead: 'none', readScope: 'workspace' },
     members: [{ id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' }],
   }
   beginHooks([soloRoom])
@@ -208,7 +208,7 @@ try {
   walk(composer({ sessionId: 'session-solo' }))
   const soloText = texts.join(' ')
   const currentCount = (soloText.match(/当前/g) || []).length
-  check('solo room marks exactly one option as current in each permission dialog', currentCount === 3 && soloText.includes('房间里还没有其他用户'), JSON.stringify({ currentCount, text: soloText.slice(0, 300) }))
+  check('solo room marks exactly one option as current in each permission dialog', currentCount === 2 && soloText.includes('房间里还没有其他用户'), JSON.stringify({ currentCount, text: soloText.slice(0, 300) }))
   beginHooks([null])
   const none = composer({ sessionId: 'session-x' })
   check('composer permission selectors render nothing outside rooms', none === null, String(none))

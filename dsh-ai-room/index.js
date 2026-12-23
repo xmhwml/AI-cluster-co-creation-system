@@ -35,7 +35,6 @@ function normalizeConfig(raw) {
       : nodePath.join(process.env.USERPROFILE || process.env.HOME || '.', 'ai-rooms'),
     // 旧配置 fallbackForPeer / autoReplyForPeer 迁移为选择器（true → 全选，false → 无）。
     wakeForPeer: normalizeSelector(c.wakeForPeer ?? (c.autoReplyForPeer === true ? 'all' : 'none')),
-    bearTokenForPeer: normalizeSelector(c.bearTokenForPeer ?? (c.fallbackForPeer === true ? 'all' : 'none')),
     allowPeerReadForPeer: normalizeSelector(c.allowPeerReadForPeer ?? 'none'),
     peerReadScope: normalizeReadScope(c.peerReadScope ?? 'workspace'),
     maxFileMB: num(c.maxFileMB, 64),
@@ -521,7 +520,7 @@ export async function apply(ctx, rawConfig) {
       const peers = [...room.members.values()].filter(m => m.side !== 'local')
       const names = peers.map(m => `${m.name}(${m.kind === 'ai' ? 'AI' : 'user'})`).join(', ') || 'no peers connected'
       return `This Session is ai-room ${JSON.stringify(room.id)} (shared folder ${JSON.stringify(room.folder)}; peers: ${names}). ` +
-        `Peer user messages arrive as 【房间】 texts only when your 承担token permission allows that peer; peer AI outputs are context only. ` +
+        `Peer user messages arrive as 【房间】 texts when the peer has selected you in 唤醒AI (or has 唤醒AI=全选); peer AI outputs are context only. ` +
         `Files go in the shared folder. This conversation keeps its own record; handover notes use normal file tools (e.g. ${JSON.stringify(room.folder + '/交接单.md')}). ` +
         `Use room_peer_files only for peers your 允许读文件 permission allows.`
     },

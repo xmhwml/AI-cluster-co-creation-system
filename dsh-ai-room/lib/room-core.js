@@ -25,9 +25,9 @@ export class Room {
     this.v2 = meta.v2 === true
     /** member side: 'local' | 'remote'. */
     this.members = new Map()
-    /** Per-member live state: {ai, quota, quotaTs, wake, bearToken, allowPeerRead, readScope}. */
+    /** Per-member live state: {ai, quota, quotaTs, wake, allowPeerRead, readScope}. */
     this.memberState = new Map()
-    /** 本机权限选择的房间级取值（wake / bearToken / allowPeerRead / readScope）。 */
+    /** 本机权限选择的房间级取值（wake / allowPeerRead / readScope）。 */
     this.localToggles = migrateLocalToggles(meta.localToggles)
     /** 本房间专属工作区（左侧栏「灵犀」分组）——新建房间会话时挂到这里。 */
     this.workspaceId = meta.workspaceId || null
@@ -68,7 +68,6 @@ export class Room {
     const c = config || {}
     return {
       wake: normalizeSelector(this.localToggles?.wake, normalizeSelector(c.wakeForPeer)),
-      bearToken: normalizeSelector(this.localToggles?.bearToken, normalizeSelector(c.bearTokenForPeer)),
       allowPeerRead: normalizeSelector(this.localToggles?.allowPeerRead, normalizeSelector(c.allowPeerReadForPeer)),
       readScope: normalizeReadScope(this.localToggles?.readScope, normalizeReadScope(c.peerReadScope)),
     }
@@ -76,9 +75,10 @@ export class Room {
 
   setToggle(key, value, config, selfMemberId) {
     const current = this.toggles(config)
-    // 兼容旧 key / 旧布尔值：fallback → bearToken，autoReplyPeer → wake，true → 'all'，false → 'none'。
-    const mappedKey = key === 'fallback' ? 'bearToken' : key === 'autoReplyPeer' ? 'wake' : key
-    if (!['wake', 'bearToken', 'allowPeerRead', 'readScope'].includes(mappedKey)) {
+    // 兼容旧 key：autoReplyPeer → wake。旧版「承担token」（bearToken / fallback）已废弃：不再生效，也不报错。
+    const mappedKey = key === 'autoReplyPeer' ? 'wake' : key
+    if (mappedKey === 'bearToken' || key === 'fallback') return current
+    if (!['wake', 'allowPeerRead', 'readScope'].includes(mappedKey)) {
       throw new Error('未知权限项：' + String(key))
     }
     const next = { ...current }

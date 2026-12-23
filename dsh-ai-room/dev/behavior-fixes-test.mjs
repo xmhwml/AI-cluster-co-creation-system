@@ -60,7 +60,7 @@ const prompts = []
 const room2 = {
   id: 'room-q', folder: roomFolder, workspaceId: 'ws-q', sessionId: 's1', seq: 0, ring: [], historyBySession: {},
   ownerId: 'm-other', approvedMembers: new Set(['m-other']), approved: true, kicked: false, pendingMembers: new Map(),
-  members: new Map(), toggles: () => ({ wake: 'all', bearToken: 'all', allowPeerRead: 'none', readScope: 'workspace' }), setMemberState: () => true,
+  members: new Map(), toggles: () => ({ wake: 'all', allowPeerRead: 'none', readScope: 'workspace' }), setMemberState: () => true,
 }
 const ctx = {
   logger: () => ({ info: () => {}, warn: () => {}, error: () => {} }),
@@ -114,31 +114,27 @@ await new Promise(r => setTimeout(r, 150))
 check('successful assistant message restores quota and flushes deferred prompt', room2.localQuotaOk === true && prompts.length === before + 1 && prompts[prompts.length - 1].content[0].text.includes('额度用尽时的房间消息'))
 check('assistant reply broadcast exactly once (not duplicated)', broadcasts.filter(b => b.from?.kind === 'ai' && b.text === '恢复后的本地回复').length === 1)
 
-// 3b) 命令唤醒：无 wake 不唤醒；bearToken 未选中发送者不唤醒；选中后才注入；对方 AI 输出只缓存上下文
+// 3b) 命令唤醒：无 wake 不唤醒；发送方 wake 选中本机就注入（不再有接收方「承担token」门控）；对方 AI 输出只缓存上下文
 const toggleRoom = new Room('room-toggles', 'k', roomFolder, {})
-check('wake/bearToken default to none; config selects all', toggleRoom.toggles({}).wake === 'none' && toggleRoom.toggles({}).bearToken === 'none' && toggleRoom.toggles({ wakeForPeer: 'all', bearTokenForPeer: 'all' }).wake === 'all' && toggleRoom.toggles({ wakeForPeer: 'all', bearTokenForPeer: 'all' }).bearToken === 'all')
+check('wake defaults to none; config selects all; bearToken no longer exposed', toggleRoom.toggles({}).wake === 'none' && toggleRoom.toggles({}).bearToken === undefined && toggleRoom.toggles({ wakeForPeer: 'all' }).wake === 'all' && toggleRoom.toggles({ wakeForPeer: 'all', bearTokenForPeer: 'all' }).bearToken === undefined, JSON.stringify(toggleRoom.toggles({})))
 const migrated = new Room('room-migrate', 'k', roomFolder, { localToggles: { allowPeerRead: true, fallback: true, autoReplyPeer: true } })
-check('old boolean switches migrate to selectors', migrated.toggles({}).allowPeerRead === 'all' && migrated.toggles({}).bearToken === 'all' && migrated.toggles({}).wake === 'all', JSON.stringify(migrated.toggles({})))
-room2.toggles = () => ({ wake: 'none', bearToken: 'none', allowPeerRead: 'none', readScope: 'workspace' })
+check('old boolean switches migrate to selectors (legacy bearToken dropped)', migrated.toggles({}).allowPeerRead === 'all' && migrated.toggles({}).bearToken === undefined && migrated.toggles({}).wake === 'all', JSON.stringify(migrated.toggles({})))
+room2.toggles = () => ({ wake: 'none', allowPeerRead: 'none', readScope: 'workspace' })
 const beforeNoAuto = prompts.length
 await bridge.admitInbound(room2, { id: 'q-in-2', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '没有唤醒请求的消息' })
 await new Promise(r => setTimeout(r, 60))
 check('message without wake does not prompt the local AI', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
-await bridge.admitInbound(room2, { id: 'q-in-3', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '唤醒但未承担token的消息' })
-await new Promise(r => setTimeout(r, 60))
-check('wake request is ignored when bearToken does not select the sender', prompts.length === beforeNoAuto, JSON.stringify({ before: beforeNoAuto, after: prompts.length }))
-room2.toggles = () => ({ wake: 'all', bearToken: 'all', allowPeerRead: 'none', readScope: 'workspace' })
-await bridge.admitInbound(room2, { id: 'q-in-4', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '被唤醒且承担token的消息' })
+// 接收方本机 wake=none（旧版 bearToken 也不存在）仍会被发送方选中的唤醒叫醒
+await bridge.admitInbound(room2, { id: 'q-in-3', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '发送方唤醒AI选中的消息' })
 await new Promise(r => setTimeout(r, 80))
-check('wake + bearToken allows prompts the local AI', prompts.length === beforeNoAuto + 1 && prompts[prompts.length - 1].content[0].text.includes('被唤醒且承担token的消息'), JSON.stringify(prompts.slice(-1)))
+check('sender wake alone prompts the local AI (no receiver consent gate)', prompts.length === beforeNoAuto + 1 && prompts[prompts.length - 1].content[0].text.includes('发送方唤醒AI选中的消息'), JSON.stringify(prompts.slice(-1)))
 await bridge.admitInbound(room2, { id: 'q-in-5', kind: 'chat', from: { id: 'm-other', name: '对方', kind: 'ai', side: 'remote' }, text: '对方 AI 的回答' })
 await new Promise(r => setTimeout(r, 60))
 check('peer AI output is cached as context, not prompted', prompts.length === beforeNoAuto + 1 && Array.isArray(room2._peerAiContext) && room2._peerAiContext.some(x => x.includes('对方 AI 的回答')), JSON.stringify(room2._peerAiContext))
 room2._deferredPrompts = []
-room2.toggles = () => ({ wake: 'all', bearToken: 'members:m-other', allowPeerRead: 'none', readScope: 'workspace' })
 await bridge.admitInbound(room2, { id: 'q-in-6', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '带上下文的唤醒消息' })
 await new Promise(r => setTimeout(r, 80))
-check('members selector for bearToken wakes the local AI and carries peer AI context', prompts.length === beforeNoAuto + 2 && prompts[prompts.length - 1].content[0].text.includes('对方 AI 的回答') && prompts[prompts.length - 1].content[0].text.includes('带上下文的唤醒消息'), JSON.stringify(prompts.slice(-1)))
+check('wake message carries peer AI context', prompts.length === beforeNoAuto + 2 && prompts[prompts.length - 1].content[0].text.includes('对方 AI 的回答') && prompts[prompts.length - 1].content[0].text.includes('带上下文的唤醒消息'), JSON.stringify(prompts.slice(-1)))
 
 // 3c) 唤醒目标解析
 const wakeRoom = new Room('room-wake', 'k', roomFolder, {})
@@ -165,6 +161,9 @@ const multiToggle = new Room('room-multi', 'k', roomFolder, {})
 const togglesAfter = multiToggle.setToggle('wake', 'members:m-a,m-b', {}, 'm-me')
 check('setToggle stores multi-select members', togglesAfter.wake === 'members:m-a,m-b', JSON.stringify(togglesAfter))
 check('setToggle reduces an empty selection to none', multiToggle.setToggle('wake', 'members:', {}, 'm-me').wake === 'none')
+const beforeLegacy = multiToggle.toggles({})
+const afterLegacy = multiToggle.setToggle('bearToken', 'none', {}, 'm-me')
+check('legacy bearToken toggle is accepted as a no-op', afterLegacy.wake === beforeLegacy.wake && afterLegacy.bearToken === undefined && multiToggle.localToggles?.bearToken === undefined, JSON.stringify({ beforeLegacy, afterLegacy, localToggles: multiToggle.localToggles }))
 
 const imported = await bridge.importConversation(room2, 's-src', 's1')
 const importText = prompts[prompts.length - 1].content[0].text

@@ -5,7 +5,7 @@
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
-import { selectorAllows, selectorTargetIds } from './permissions.js'
+import { selectorTargetIds } from './permissions.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -474,10 +474,9 @@ export class SessionBridge {
         this.rememberPeerAi(room, stored)
         return
       }
-      // 命令唤醒：消息的 wake 列表包含本机、且本机「承担token」选中发送者时，才注入本机 AI。
+      // 命令唤醒：消息的 wake 列表包含本机时，就注入本机 AI（发送方「唤醒AI」选中了本机）。
       const woken = Array.isArray(msg.wake) && msg.wake.includes(this.hub.memberId)
-      const perm = room.toggles?.(this.config) || {}
-      if (!woken || !selectorAllows(perm.bearToken, senderId, this.hub.memberId)) {
+      if (!woken) {
         this.noteDelivered(room, room.sessionId, stored.seq)
         return
       }
@@ -520,12 +519,6 @@ export class SessionBridge {
   /** Inject one inbound chat message into the room's primary Session as a prompt. */
   async promptRoom(room, stored) {
     if (stored.from?.kind === 'ai') { this.rememberPeerAi(room, stored); return }
-    // 承担token 门控：只处理本机「承担token」选中的对方用户消息（改权限后也立即生效）。
-    const perm = room.toggles?.(this.config) || {}
-    if (!selectorAllows(perm.bearToken, stored.from?.id, this.hub.memberId)) {
-      this.noteDelivered(room, room.sessionId, stored.seq)
-      return
-    }
     // 本机额度已用尽：不再向本机会话注入（避免每来一条房间消息就触发一次红色额度报错）。
     // 消息已进房间日志，额度恢复后统一补注入。
     if (room.localQuotaOk === false) {

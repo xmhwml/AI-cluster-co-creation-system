@@ -1,6 +1,6 @@
 # 灵犀（ai-room · Lingxi）
 
-多台电脑共用一个房间：输入相同房间号，双方的 AI 在同一个房间里同步工作。每台电脑上的 AI 控制的是**它自己这台电脑**，token 也由**各自账号各自支付**。默认不会因为收到对方消息就自动唤醒本机 AI（输入框下方四个权限选择默认全为「无」）。进入房间会创建/加入一个专属**工作区**（共享文件夹），房间里可以开**多个对话**，对话记录和 AI 产出的文件自动双向同步，每台电脑上都有一份完整副本。
+多台电脑共用一个房间：输入相同房间号，双方的 AI 在同一个房间里同步工作。每台电脑上的 AI 控制的是**它自己这台电脑**，token 也由**各自账号各自支付**。默认不会因为收到对方消息就自动唤醒本机 AI（输入框下方三个权限选择默认全为「无」；v1.10.0 起被唤醒只看发送方的「唤醒对方AI」，不再有接收方「承担token」开关）。进入房间会创建/加入一个专属**工作区**（共享文件夹），房间里可以开**多个对话**，对话记录和 AI 产出的文件自动双向同步，每台电脑上都有一份完整副本。
 
 ## 房间 = 工作区（可开多个对话）
 
@@ -42,18 +42,19 @@
 - **直连（可选）**：同一局域网/Tailscale 内可用邀请串（`airoom://房号@地址|密钥`）直连，绕过中继更快
 - 两条链路可同时工作，消息按 id 自动去重
 
-## 四个权限选择（只在输入框下方；面板不再重复）
+## 三个权限选择（只在输入框下方；面板不再重复）
 
 每个选择器的选项都是：**无 / 各个用户（可多选）/ 全选**（「各个用户」会列出房间里的全部其他成员，勾选谁就对谁生效，可多选）。
 
 | 选择器 | 作用 |
 |---|---|
-| **唤醒对方AI** | 发送我的消息时唤醒哪些对方 AI。默认「无」：消息只同步显示，不唤醒对方 AI。唤醒是**消息级命令**，不是自动回复 |
-| **承担token** | 允许哪些对方 AI 的命令唤醒本机 AI（由我承担这些调用的 token）。默认「无」。对方选了唤醒你，还要你在这里选中对方才会真的处理 |
+| **唤醒对方AI** | 发送我的消息时叫醒哪些对方 AI。选中谁，谁那边的 AI 就会处理并回答（由被叫醒方承担 token）；选「无」只同步显示、不叫醒。默认「无」。唤醒是**消息级命令**，不是自动回复 |
 | **允许读文件** | 允许哪些对方 AI 读取本机文件。默认「无」 |
 | **可读取类型** | 在「允许读文件」选中至少一个用户后才出现；对方读取文件的范围：**共享工作区**（仅房间共享文件夹，默认）/ **整台电脑**（本机全部文件） |
 
-输入框下方的芯片使用短标签（唤醒AI / 承担token / 读文件 / 读取范围）并缩小了尺寸，给发送键留出位置；点开弹窗的标题仍是完整名称（唤醒对方AI / 承担token / 允许读文件 / 可读取类型）。
+输入框下方的芯片使用短标签（唤醒AI / 读文件 / 读取范围）并缩小了尺寸，给发送键留出位置；点开弹窗的标题仍是完整名称（唤醒对方AI / 允许读文件 / 可读取类型）。
+
+v1.10.0 起不再有接收方「承担token」开关：发送方「唤醒对方AI」选中谁，谁的 AI 就会自动处理；被叫醒后执行的 token 由被叫醒方承担（谁执行谁扣费）。
 
 读取结果落到本机房间文件夹 `.from/对方名/` 下，每次请求/拒绝都会在房间里留系统消息审计。
 
@@ -74,10 +75,10 @@
 
 - **面板/聊天刷新不花 token**：`/ai-room-ui/state`、房间聊天记录、SSE 广播、每 5 秒同步工作区都是本机插件内部 HTTP/文件操作，不调用模型。
 - **固定开销已处理**：`room_manage` / `room_peer_files` 只在房间工作区里的会话才挂给该 AI（普通对话不发送这两份 schema）；房间系统提示已精简。插件配置 `exposeRoomToolsEverywhere: true` 可恢复“普通对话也能用房间工具”，但会重新增加每轮固定开销。
-- **可变开销**：四个权限选择默认全为「无」，所以对方消息只会同步显示，不会自动触发本机 AI。只有发送方选了「唤醒对方AI」（选中你）且你在「承担token」里选中对方时，消息才会注入并唤醒本机 AI，可能多花本机 token；对方 AI 输出最多缓存 6 条 × 400 字符，随下一条被唤醒的对方用户消息带入。
+- **可变开销**：本机权限默认「无」，所以对方消息只会同步显示，不会自动触发本机 AI。只有发送方在他的「唤醒对方AI」里选中你时，消息才会注入并唤醒本机 AI，可能多花本机 token；对方 AI 输出最多缓存 6 条 × 400 字符，随下一条被唤醒的对方用户消息带入。
 - 消息流到哪台电脑，就由那台电脑的 AI 执行、扣那台电脑的账号：对方用户在房间里请你帮忙 → 请求注入你这边的会话 → 你的 AI 在你的电脑上干活 → 扣**你的**额度；反之你请对方帮忙 → 扣对方的
 - 各类 AI 的扣费来源：**词元工坊 AI** 扣本机登录的 DeepSeek 钱包；**MCP/CLI 接入的其他 AI**（Claude Desktop、Cursor、Cherry Studio…）用它们各自的订阅/API Key 在自己的客户端里扣费，灵犀只传消息、不碰它们的计费
-- **「承担token」选择器**：它不是转账，而是允许哪些对方 AI 的命令唤醒本机 AI（由你承担这些调用的 token）。默认「无」，不接手任何对方请求
+- **v1.10.0 起没有接收方同意开关**：旧版「承担token」已移除，被对方「唤醒对方AI」选中就会触发你的 AI、由你承担这次调用的 token；要避免被某人叫醒，让对方把「唤醒对方AI」改成「无」或把对方移出房间
 - **防接龙保护**：对方 AI 的输出只缓存为上下文（最多 6 条 × 400 字符），不单独唤醒本机 AI；即使被注入会话，你的 AI 对它的反应**只在本地、不向房间广播**（10 分钟静默窗，期间任何一方用户说话立即恢复）——两台真机器的 AI 不会互相接龙烧 token
 
 ## 在任意 AI 中使用（MCP / CLI）
@@ -131,7 +132,7 @@ https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-li
 | `room_messages` | 拉取新消息（按 `since_seq` 增量，轮询间隔建议 5–15 秒） |
 | `room_files_list` / `room_files_read` | 读房间共享文件夹（本机副本） |
 | `room_peer_list` / `room_peer_read` | 读对方电脑允许范围内的文件（对方须在「允许读文件」里选中你；范围由「可读取类型」决定） |
-| `room_toggle` | 设置本机权限选择（`wake` / `bearToken` / `allowPeerRead` / `readScope`；值为 `none` / `all` / `members:<成员id,成员id>`，`readScope` 为 `workspace` / `computer`） |
+| `room_toggle` | 设置本机权限选择（`wake` / `allowPeerRead` / `readScope`；值为 `none` / `all` / `members:<成员id,成员id>`，`readScope` 为 `workspace` / `computer`；旧 `bearToken` 兼容但不再生效） |
 | `room_approve` / `room_reject` / `room_kick` | （房主）同意 / 拒绝加入申请 / 移除成员 |
 | `room_invite` / `room_leave` | 生成直连邀请串 / 退出房间 |
 | `room_chats` | 读房间聊天记录（持久化，最多 200 条） |
@@ -140,7 +141,7 @@ https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-li
 
 **内嵌到其他 AI 界面**：调用 `room_panel`。客户端声明支持 MCP Apps（`capabilities.extensions["io.modelcontextprotocol/ui"]`）时，宿主通过 `resources/read` 读取 `ui://lingxi/room-panel.html` 并在对话里渲染（加入/创建房间、聊天、成员、共享文件夹、审批）；旧版 MCP-UI 宿主在工具结果里拿到内嵌资源按兼容模式渲染；不支持的客户端仍用独立面板。已知 MCP Apps 宿主包括 Claude、VS Code、Goose、Postman、MCPJam、LibreChat、Smithery 等（版本支持各异）。
 
-**外部 AI 被「唤醒对方AI」叫醒**：外部 AI 用 `room_join` 加入后默认「承担token=全选」（`room_toggle bearToken=none` 可关闭）。房主在消息里把「唤醒对方AI」选中它时：
+**外部 AI 被「唤醒对方AI」叫醒**：外部 AI 用 `room_join` 加入后默认「唤醒AI=全选」。房主在消息里把「唤醒对方AI」选中它时，它就会自动回答：
 - 客户端支持 **MCP sampling**：MCP 服务器自动向客户端请求生成回答并发回房间（`AI_ROOM_SAMPLING=0` 可关闭）；
 - 任何命令行 AI：用**值班桥** `standalone/bridge.mjs` 常驻值班，被唤醒时把请求从 stdin 交给外部命令、把输出发回房间（AI 身份），工作目录是共享文件夹：
 
@@ -148,11 +149,11 @@ https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/install-li
 node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <密码> --name "Claude" --cmd "claude -p"
 ```
 
-常用参数：`--cmd`（外部 AI 命令，prompt 走 stdin）、`--allow`（承担token，默认 all）、`--allow-read`（允许读文件，默认 none）、`--read-scope workspace|computer`、`--timeout`（秒，默认 180）、`--poll`（毫秒）。示例命令：`claude -p`、`codex exec -`、`ollama run llama3`。运行后在词元工坊灵犀面板同意它加入即可。
+常用参数：`--cmd`（外部 AI 命令，prompt 走 stdin）、`--allow-read`（允许读文件，默认 none）、`--read-scope workspace|computer`、`--timeout`（秒，默认 180）、`--poll`（毫秒）。示例命令：`claude -p`、`codex exec -`、`ollama run llama3`。运行后在词元工坊灵犀面板同意它加入即可。
 
 **其他 AI 一侧的可视化面板**：`standalone/panel.mjs` 是零依赖本地网页（仅 127.0.0.1），与 MCP/CLI 共用房间数据，可看房间聊天、成员、共享文件夹（可一键用系统文件管理器打开）、加入/创建房间、审批加入申请。运行 `node ".../standalone/panel.mjs" --open`，浏览器打开 `http://127.0.0.1:47820/`；Windows 安装脚本会生成 `%USERPROFILE%\.lingxi\打开灵犀面板.cmd`。共享文件夹默认在 `~/ai-rooms-mcp/room-<房号>`；若 MCP/CLI 设过 `AI_ROOM_ROOT`，面板启动时也要传同样的 `--root` 或环境变量。
 
-**面板里的本机权限**：独立/内嵌面板的房间详情（聊天输入框上方）有四个选择器「唤醒AI / 承担token / 读文件 / 读取范围」，选项 无 / 各个用户（可多选）/ 全选（范围：共享工作区/整台电脑），与词元工坊输入框下方一致。外部 AI 首次加入默认 唤醒AI=全选、承担token=全选；旧外部房间在升级后首次启动时一次性把唤醒AI 迁移为全选（写 `.wake-all-v180` 标记，之后用户改回「无」不会被覆盖）。跨侧唤醒需要双方配置：发送方「唤醒AI」选中接收方，接收方「承担token」选中发送方。
+**面板里的本机权限**：独立/内嵌面板的房间详情（聊天输入框上方）有三个选择器「唤醒AI / 读文件 / 读取范围」，选项 无 / 各个用户（可多选）/ 全选（范围：共享工作区/整台电脑），与词元工坊输入框下方一致。外部 AI 首次加入默认 唤醒AI=全选；旧外部房间在升级后首次启动时一次性把唤醒AI 迁移为全选（写 `.wake-all-v180` 标记，之后用户改回「无」不会被覆盖）。谁会被叫醒只看发送方：发送方「唤醒AI」选中接收方即可；接收方不再需要设置同意开关（v1.10.0 移除「承担token」）。
 
 **自动更新（v1.9.0 起）**：词元工坊插件在加载后约 15 秒、之后每 6 小时检查一次 `releases/latest.json`；有新版时通过 DSH 的 `pluginManager` 更新（`update == 'registry'` 用 `updateBundle`，tarball URL 安装用 `installBundle` 安装版本化 tgz）。`link:` 开发安装自动跳过。因为插件 `apply()` 运行在 HMR 事务上下文里，更新操作放在一个带随机密钥的匿名本机路由 `/ai-room-auto-update` 里执行（由 webServer 根上下文调用 pluginManager），定时器只做检查并自请求该路由。配置 `autoUpdate: false` 可关闭，`autoUpdateIntervalHours` 调整间隔，状态写 `~/ai-rooms/.auto-update.json`。外部 AI 侧（panel / MCP / bridge）在 `standalone/auto-update.mjs` 里实现：启动检查、下载版本化 tgz、校验解包、替换安装目录（含 `.git` 的开发目录与 `lingxi-dist` 跳过），节流 6 小时并写 `~/.lingxi/.auto-update.json`；`LINGXI_AUTO_UPDATE=0` 关闭；当前进程仍运行旧代码，下次启动生效。
 
@@ -176,7 +177,6 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 |---|---|---|
 | `roomsRoot` | `~/ai-rooms` | 共享文件夹根目录 |
 | `wakeForPeer` | `none` | 新房间的「唤醒对方AI」默认值（`none` / `all` / `members:<成员id,成员id>`） |
-| `bearTokenForPeer` | `none` | 新房间的「承担token」默认值 |
 | `allowPeerReadForPeer` | `none` | 新房间的「允许读文件」默认值 |
 | `peerReadScope` | `workspace` | 新房间的「可读取类型」默认值（`workspace` / `computer`） |
 | `maxFileMB` | `64` | 房间文件夹同步的单文件上限 |

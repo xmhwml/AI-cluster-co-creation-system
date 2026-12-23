@@ -71,17 +71,15 @@ const server = nodeHttp.createServer(async (req, res) => {
       const roomId = String(body.roomId || '')
       if (action === 'join') {
         const room = runtime.joinRoom({ roomId: roomId.trim().toUpperCase(), password: body.password || '', name: body.name || '' })
-        // 其他 AI 一侧首次加入的默认权限：允许被房间成员唤醒（承担token=全选），发消息默认也叫醒对方 AI（唤醒AI=全选）。
+        // 其他 AI 一侧首次加入默认「唤醒AI=全选」：从这里发消息默认叫醒对方 AI。
         if (!room.ownerId) {
           const t = runtime.toggles(room.id)
-          if (t.bearToken === 'none') runtime.toggle(room.id, 'bearToken', 'all')
           if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
         }
         return send(res, 200, { ok: true, roomId: room.id })
       }
       if (action === 'create') {
         const room = runtime.createRoom({ password: body.password || '' })
-        runtime.toggle(room.id, 'bearToken', 'all')
         runtime.toggle(room.id, 'wake', 'all')
         return send(res, 200, { ok: true, roomId: room.id })
       }

@@ -75,7 +75,7 @@ try {
   const status = (await ui.request('tools/call', { name: 'room_status', arguments: {} })).result
   check('room_status structuredContent has rooms + member', status.structuredContent?.rooms?.some(r => r.roomId === roomId) && status.structuredContent?.memberId, JSON.stringify(status.structuredContent).slice(0, 200))
   const createdRoom = status.structuredContent.rooms.find(r => r.roomId === roomId)
-  check('room_create defaults wake=all + bearToken=all', createdRoom?.toggles?.wake === 'all' && createdRoom?.toggles?.bearToken === 'all', JSON.stringify(createdRoom?.toggles))
+  check('room_create defaults wake=all and no bearToken', createdRoom?.toggles?.wake === 'all' && createdRoom?.toggles?.bearToken === undefined, JSON.stringify(createdRoom?.toggles))
   const toggleRes = (await ui.request('tools/call', { name: 'room_toggle', arguments: { room_id: roomId, key: 'wake', value: 'none' } })).result
   check('room_toggle returns structured toggles', toggleRes.structuredContent?.toggles?.wake === 'none', JSON.stringify(toggleRes.structuredContent))
   await ui.request('tools/call', { name: 'room_toggle', arguments: { room_id: roomId, key: 'wake', value: 'all' } })

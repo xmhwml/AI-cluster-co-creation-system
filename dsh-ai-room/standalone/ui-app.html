@@ -222,8 +222,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   var pollState = null, pollDetail = null;
   var permKey = null, permMode = 'none', permIds = {};
   var PERM_DEFS = {
-    wake: { short: '唤醒AI', title: '唤醒对方AI', desc: '发送消息时唤醒哪些对方 AI。选「无」时消息只同步显示、不会叫醒对方；对方还要在他那边把「承担token」选中你才会真的处理。' },
-    bearToken: { short: '承担token', title: '承担token', desc: '允许哪些对方 AI 的命令唤醒本机 AI（由本机承担这些调用的 token）。' },
+    wake: { short: '唤醒AI', title: '唤醒对方AI', desc: '发送消息时叫醒哪些对方 AI：选中谁，谁那边就会自动回答（由对方承担 token）。选「无」时消息只同步显示、不会叫醒对方。' },
     allowPeerRead: { short: '读文件', title: '允许读文件', desc: '允许哪些对方 AI 读取本机文件；范围由「读取范围」决定。' },
     readScope: { short: '读取范围', title: '可读取类型', desc: '对方读取本机文件的范围：共享工作区（仅房间共享文件夹）或整台电脑。' }
   };
@@ -362,7 +361,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     return Promise.reject(new Error('不支持的操作 ' + name));
   }
 
-  // ---------- 本机权限（唤醒AI / 承担token / 读文件 / 读取范围） ----------
+  // ---------- 本机权限（唤醒AI / 读文件 / 读取范围） ----------
   function permLabel(room, key) {
     var t = (room && room.toggles) || {};
     var v = t[key];
@@ -374,7 +373,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function renderPerms() {
     var room = roomOf(detailId); if (!room || !$('#permRow')) return;
     var t = room.toggles || {};
-    var keys = ['wake', 'bearToken', 'allowPeerRead'];
+    var keys = ['wake', 'allowPeerRead'];
     if (t.allowPeerRead && t.allowPeerRead !== 'none') keys.push('readScope');
     $('#permRow').innerHTML = '<span class="perm-label">本机权限</span>' + keys.map(function (key) {
       var d = PERM_DEFS[key];

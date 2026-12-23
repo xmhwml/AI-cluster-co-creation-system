@@ -517,12 +517,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       wake: {
         name: '唤醒对方AI',
         short: '唤醒AI',
-        desc: '发送消息时，唤醒哪些对方 AI 来处理这条消息。默认无：只同步显示，不唤醒对方 AI；「各个用户」可多选，选谁就对谁生效。',
-      },
-      bearToken: {
-        name: '承担token',
-        short: '承担token',
-        desc: '允许哪些对方 AI 的命令唤醒本机 AI，由你承担这些调用的 token 消耗。「各个用户」可多选，选谁就对谁生效。',
+        desc: '发送消息时叫醒哪些对方 AI 来处理这条消息：选中谁，谁那边就会自动回答（由对方承担 token）。选「无」则只同步显示、不叫醒对方 AI。',
       },
       allowPeerRead: {
         name: '允许读文件',
@@ -554,7 +549,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return names.length ? names.join('、') : '无'
     }
 
-    /** 四个权限选择器：chip 点击后弹小 dialog，选项与 DSH 原生权限选择同风格。 */
+    /** 三个权限选择器（唤醒AI / 读文件 / 读取范围）：chip 点击后弹小 dialog，选项与 DSH 原生权限选择同风格。 */
     function PermControl({ roomId, toggles, members, selfId, busy, onSet, idPrefix }) {
       const t = toggles && typeof toggles === 'object' ? toggles : {}
       const peers = (members || []).filter(m => m && m.id && m.id !== selfId)
@@ -616,7 +611,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       }
       // 「可读取类型」只在「允许读文件」选中了至少一个用户（或全选）后才出现；没允许任何人读文件时不需要选范围。
       const readEnabled = t.allowPeerRead === 'all' || t.allowPeerRead === 'others' || permPicked(t.allowPeerRead, peers).length > 0
-      const keys = readEnabled ? ['wake', 'bearToken', 'allowPeerRead', 'readScope'] : ['wake', 'bearToken', 'allowPeerRead']
+      const keys = readEnabled ? ['wake', 'allowPeerRead', 'readScope'] : ['wake', 'allowPeerRead']
       return h('div', { className: 'lx-perm-row' },
         h('style', null, PERM_CSS),
         ...keys.map(key => h('button', {
@@ -792,7 +787,6 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h('div', { className: 'lx-member-line' },
             h('span', { className: 'lx-member-name' }, displayName + (member.side === 'local' ? '（本机）' : '')),
             isSelf ? h('span', { className: 'lx-chip lx-chip-accent' }, '我') : null,
-            member.bearToken && member.bearToken !== 'none' ? h('span', { className: 'lx-chip' }, '承担token') : null,
             member.allowPeerRead && member.allowPeerRead !== 'none' ? h('span', { className: 'lx-chip lx-chip-warn' }, '可读文件') : null),
           h('div', { className: 'lx-member-sub' }, 'token ' + (member.quota || '未知'))),
         isOwner && !isSelf
