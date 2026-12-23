@@ -80,6 +80,10 @@ html[data-theme="light"] .msg.mine { background:#ece8ff; border-color:#cfc6ff; }
 .msg-think { margin:2px 0 6px; font-size:11.5px; color:var(--muted); }
 .msg-think summary { cursor:pointer; user-select:none; color:var(--muted); width:fit-content; }
 .msg-think-body { margin-top:4px; padding:5px 8px; white-space:pre-wrap; word-break:break-word; border-left:2px solid var(--line); border-radius:6px; background:var(--card2); color:var(--text); line-height:1.6; }
+.msg-img-link { display:inline-block; max-width:100%; }
+.msg-img { display:block; max-width:100%; max-height:360px; margin:4px 0; border:1px solid var(--line); border-radius:8px; object-fit:contain; background:var(--card); }
+.msg-file { color:#8b7ff2; text-decoration:underline; word-break:break-all; }
+.msg-code { background:var(--card2); border:1px solid var(--line); border-radius:5px; padding:1px 5px; font-family:ui-monospace,Consolas,monospace; font-size:11.5px; word-break:break-all; }
 .send-row { display:flex; gap:6px; margin-top:8px; }
 .send-row input { flex:1; }
 .perm-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px; }
@@ -236,8 +240,82 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function toast(text) { var t = $('#toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800); }
   function pad(n) { return String(n).padStart(2, '0'); }
   function fmtTime(ts) { if (!ts) return ''; var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
-  function joinPath(base, name) { return base ? base + '/' + name : name; }
-  function roomOf(id) { var list = state.rooms || []; for (var i = 0; i < list.length; i++) if (list[i].roomId === id) return list[i]; return null; }
+    function joinPath(base, name) { return base ? base + '/' + name : name; }
+    function roomOf(id) { var list = state.rooms || []; for (var i = 0; i < list.length; i++) if (list[i].roomId === id) return list[i]; return null; }
+
+    // ---------- 房间聊天里的图片/文件链接 ----------
+    function decodeTarget(t) {
+      var s = String(t == null ? '' : t).trim();
+      if (/^file:\/\//i.test(s)) s = s.replace(/^file:\/\//i, '');
+      try { if (/%[0-9a-f]{2}/i.test(s)) s = decodeURIComponent(s); } catch (e) { /* keep literal */ }
+      return s;
+    }
+    /** 鼠标/链接目标 → 房间共享文件夹内的相对路径；不在本房间的文件返回 null。 */
+    function roomRelOf(target, room) {
+      var t = decodeTarget(target);
+      if (!t || /^https?:\/\//i.test(t) || /^data:/i.test(t) || /^mailto:/i.test(t) || /^blob:/i.test(t)) return null;
+      var norm = t.replace(/\\/g, '/');
+      var folder = room && room.sharedFolder ? String(room.sharedFolder).replace(/\\/g, '/').replace(/\/+$/, '') : '';
+      if (folder && norm.toLowerCase().indexOf(folder.toLowerCase() + '/') === 0) return norm.slice(folder.length + 1);
+      var rid = room && room.roomId ? room.roomId : '';
+      if (rid) {
+        var marker = '/room-' + rid + '/';
+        var i = norm.toLowerCase().indexOf(marker.toLowerCase());
+        if (i >= 0) return norm.slice(i + marker.length);
+      }
+      if (/^[a-zA-Z]:\//.test(norm) || norm.charAt(0) === '/') return null;
+      return norm.replace(/^\.?\//, '');
+    }
+    function assetHref(room, target) {
+      if (!room || !room.roomId) return null;
+      var rel = roomRelOf(target, room);
+      if (!rel || /[\\/]$/.test(rel)) return null;
+      return '/api/raw?roomId=' + enc(room.roomId) + '&path=' + enc(rel);
+    }
+    function isImageTarget(t) { return /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)(\?.*)?$/i.test(String(t || '')); }
+    function looksFileCode(v) {
+      var s = String(v || '').trim();
+      return /^(?:[A-Za-z]:[\\/]|\\\\|\/|\.{1,2}[\\/])/.test(s) || /[\\/][^\\/]+\.[A-Za-z0-9]{1,8}$/.test(s);
+    }
+    function makeAssetHtml(isImg, label, target, room) {
+      var t = decodeTarget(target);
+      var href = null;
+      if (/^https?:\/\//i.test(t) || (isImg && /^data:image\//i.test(t))) href = t;
+      else href = assetHref(room, target);
+      if (!href) return null;
+      if (isImg) {
+        return '<a class="msg-img-link" href="' + esc(href) + '" target="_blank" rel="noopener"><img class="msg-img" src="' + esc(href) + '" alt="' + esc(label || '图片') + '" loading="lazy"></a>';
+      }
+      return '<a class="msg-file" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label || t) + '</a>';
+    }
+    /** 把消息里的 Markdown 图片/链接、行内路径变成可显示/可打开的 HTML；其余文本仍按纯文本转义显示。 */
+    function msgHtml(text, room) {
+      var raw = String(text == null ? '' : text);
+      var re = /(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)|`([^`\n]+)`|([A-Za-z]:[\\/][^\s<>"'`)]+)/g;
+      var out = '', last = 0, m;
+      while ((m = re.exec(raw))) {
+        out += esc(raw.slice(last, m.index));
+        var html = null;
+        if (m[2] !== undefined) {
+          html = makeAssetHtml(m[1] === '!', m[2], m[3] || m[4], room);
+        } else if (m[5] !== undefined) {
+          var code = m[5];
+          if (looksFileCode(code)) {
+            var href = assetHref(room, code);
+            if (href) html = '<a class="msg-file" href="' + esc(href) + '" target="_blank" rel="noopener">📄 ' + esc(code) + '</a>';
+          }
+          if (html == null) html = '<code class="msg-code">' + esc(code) + '</code>';
+        } else if (m[6] !== undefined) {
+          var href2 = assetHref(room, m[6]);
+          if (href2) html = '<a class="msg-file" href="' + esc(href2) + '" target="_blank" rel="noopener">📄 ' + esc(m[6]) + '</a>';
+        }
+        if (html == null) html = esc(m[0]);
+        out += html;
+        last = re.lastIndex;
+      }
+      out += esc(raw.slice(last));
+      return out;
+    }
 
   // ---------- transports ----------
   function restApi(path, body) {
@@ -492,11 +570,13 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     var box = $('#chats');
     if (!chats.length) { box.innerHTML = '<div class="empty small">还没有消息。发一句话打个招呼吧。</div>'; return; }
     var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    var chatRoom = roomOf(detailId);
     box.innerHTML = chats.map(function (m) {
       var mine = m.from && state.memberId && m.from.id === state.memberId;
       var isAi = m.from && m.from.kind === 'ai';
       var think = isAi && typeof m.thinking === 'string' && m.thinking.trim() ? '<details class="msg-think"><summary>思考过程</summary><div class="msg-think-body">' + esc(m.thinking) + '</div></details>' : '';
-      return '<div class="msg' + (mine ? ' mine' : '') + '"><div class="msg-meta">' + esc(m.from ? m.from.name : '?') + (isAi ? ' · AI' : '') + ' · ' + fmtTime(m.ts) + '</div>' + think + '<div class="msg-text">' + esc(m.text) + '</div></div>';
+      var body = isAi ? msgHtml(m.text, chatRoom) : esc(m.text);
+      return '<div class="msg' + (mine ? ' mine' : '') + '"><div class="msg-meta">' + esc(m.from ? m.from.name : '?') + (isAi ? ' · AI' : '') + ' · ' + fmtTime(m.ts) + '</div>' + think + '<div class="msg-text">' + body + '</div></div>';
     }).join('');
     if (nearBottom) box.scrollTop = box.scrollHeight;
   }

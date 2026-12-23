@@ -56,6 +56,23 @@ function openWithSystem(target) {
   } catch { /* ignore */ }
 }
 
+const MIME_BY_EXT = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8',
+  '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.py': 'text/plain; charset=utf-8',
+  '.html': 'text/plain; charset=utf-8', '.htm': 'text/plain; charset=utf-8', '.js': 'text/plain; charset=utf-8',
+  '.stl': 'model/stl', '.3mf': 'application/octet-stream', '.zip': 'application/zip',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+}
+function mimeTypeOf(file) {
+  return MIME_BY_EXT[nodePath.extname(String(file || '')).toLowerCase()] || 'application/octet-stream'
+}
+
 const server = nodeHttp.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
@@ -65,6 +82,22 @@ const server = nodeHttp.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200) })
     if (req.method === 'GET' && p === '/api/files') return send(res, 200, { ok: true, entries: runtime.listFiles(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })
     if (req.method === 'GET' && p === '/api/read') return send(res, 200, { ok: true, ...runtime.readFile(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })
+    if (req.method === 'GET' && p === '/api/raw') {
+      const roomId = String(url.searchParams.get('roomId') || '')
+      const rel = String(url.searchParams.get('path') || '')
+      try {
+        let file
+        try { file = runtime.resolveFile(roomId, rel) } catch { file = await runtime.pullFile(roomId, rel) }
+        res.writeHead(200, {
+          'Content-Type': mimeTypeOf(file.abs), 'Content-Length': file.size, 'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        })
+        nodeFs.createReadStream(file.abs).pipe(res)
+      } catch (error) {
+        send(res, 404, { ok: false, error: String(error?.message || error) })
+      }
+      return
+    }
     if (req.method === 'POST' && p.startsWith('/api/')) {
       const body = await readBody(req)
       const action = p.slice('/api/'.length)

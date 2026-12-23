@@ -10,7 +10,7 @@
 import nodeFs from 'node:fs'
 import { RoomHub } from './lib/room-core.js'
 import { SessionBridge } from './lib/session-bridge.js'
-import { FileSync } from './lib/file-sync.js'
+import { FileSync, answerRoomFileRequest } from './lib/file-sync.js'
 import { RouteServer } from './lib/transport-server.js'
 import { Dialer } from './lib/transport-client.js'
 import { Relay } from './lib/relay.js'
@@ -84,6 +84,7 @@ export async function apply(ctx, rawConfig) {
   own(server.start())
 
   const relay = new Relay(ctx, hub, config)
+  filesync.relay = relay
   if (!config.relayDisabled) { relay.start(); own(() => relay.dispose()) }
 
   const dialer = new Dialer(ctx, { hub, filesync }, config)
@@ -314,6 +315,10 @@ export async function apply(ctx, rawConfig) {
     onMemberState: () => {},
     onPeerRequest: async (room, fromMemberId, inner, reply) => {
       if (!bridge.isSenderAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
+      if (inner.req && inner.req.kind === 'room-file') {
+        reply(answerRoomFileRequest(room, inner.req, config))
+        return
+      }
       const res = await import('./lib/peer-files.js').then(m => m.handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId))
       reply(res)
       const member = room.members.get(fromMemberId)

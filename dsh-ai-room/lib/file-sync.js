@@ -7,6 +7,8 @@ import { safeRel } from './util.js'
 const SCAN_LIMIT = 500
 const DEBOUNCE_MS = 600
 const SUPPRESS_MS = 4000
+/** 中继拉文件的分块大小（原始字节；base64 后约 128KB，低于公共 MQTT 的包上限）。 */
+const RELAY_FILE_CHUNK = 96 * 1024
 /** 插件自维护文件：不入文件同步（对话内容走消息流；双侧 append fd 与同步互相覆盖会打架）。 */
 const SKIP_FILES = new Set(['room-log.jsonl', 'transcript.md'])
 function isSkippedRel(rel) {
@@ -22,6 +24,8 @@ export class FileSync {
     this.config = config
     /** roomId → {watcher, timer, index: Map<rel,{size,mtimeMs}>}. */
     this.watching = new Map()
+    /** 可选：公网中继（没有直连 peer 时用它拉文件）。由宿主在创建后赋值。 */
+    this.relay = null
     this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
   }
 
@@ -105,7 +109,7 @@ export class FileSync {
         const conflict = `${abs}.conflict-${Date.now()}`
         try { nodeFs.copyFileSync(abs, conflict) } catch { /* best effort */ }
       }
-      await this.pullOne(room, file.path).catch(error => this.log.warn('ai-room pull failed', error?.message || error))
+      await this.pullOne(room, file.path, msg.from?.id).catch(error => this.log.warn('ai-room pull failed', error?.message || error))
     }
     for (const file of removed) {
       if (!safeRel(file.path)) continue
@@ -115,9 +119,13 @@ export class FileSync {
     }
   }
 
-  async pullOne(room, rel) {
+  async pullOne(room, rel, fromMemberId) {
     const peer = room.peers[0]
-    if (!peer) throw new Error('no peer to pull from')
+    if (!peer) {
+      if (!this.relay) throw new Error('no peer to pull from')
+      await this.pullOverRelay(room, rel, fromMemberId)
+      return
+    }
     const head = await this.post(peer, '/ai-room/pull', { roomId: room.id, key: room.key, path: rel })
     if (!head?.ok) throw new Error(head?.error || 'pull refused')
     const abs = nodePath.join(room.folder, rel)
@@ -132,6 +140,37 @@ export class FileSync {
       }
       nodeFs.writeFileSync(abs, Buffer.concat(parts))
     }
+    room.suppress.set(rel, Date.now() + SUPPRESS_MS)
+    const state = this.watching.get(room.id)
+    if (state) {
+      const stat = nodeFs.statSync(abs)
+      state.index.set(rel, { size: stat.size, mtimeMs: stat.mtimeMs })
+    }
+  }
+
+  /** 没有直连地址时（只有公网中继）向文件发布者分块拉取。 */
+  async pullOverRelay(room, rel, fromMemberId) {
+    if (!safeRel(String(rel || '').replace(/\\/g, '/'))) throw new Error('非法路径')
+    let target = fromMemberId
+    if (!target || target === this.hub.memberId) {
+      const other = room.members && typeof room.members.values === 'function'
+        ? [...room.members.values()].find(m => m && m.id !== this.hub.memberId)
+        : undefined
+      target = other?.id
+    }
+    if (!target) throw new Error('no peer to pull from')
+    const meta = await this.relay.request(room, target, { kind: 'room-file', path: rel }, 60000)
+    if (!meta?.ok) throw new Error(meta?.error || 'pull refused')
+    const chunks = Math.max(1, Number(meta.chunks) || 1)
+    const parts = []
+    for (let index = 0; index < chunks; index += 1) {
+      const chunk = await this.relay.request(room, target, { kind: 'room-file', path: rel, index }, 60000)
+      if (!chunk?.ok) throw new Error(chunk?.error || 'pull chunk refused')
+      parts.push(Buffer.from(chunk.data || '', 'base64'))
+    }
+    const abs = nodePath.join(room.folder, rel)
+    nodeFs.mkdirSync(nodePath.dirname(abs), { recursive: true })
+    nodeFs.writeFileSync(abs, Buffer.concat(parts))
     room.suppress.set(rel, Date.now() + SUPPRESS_MS)
     const state = this.watching.get(room.id)
     if (state) {
@@ -159,4 +198,35 @@ export class FileSync {
     }
     this.watching.clear()
   }
+}
+
+/**
+ * 回答中继上的房间共享文件拉取请求（元数据 / 分块）。仅限房间共享文件夹内。
+ * @param {object} room
+ * @param {{kind?:string,path?:string,index?:number}} req
+ * @param {object} [config] 用于读取 maxFileMB
+ * @returns {{ok:boolean, size?:number, chunks?:number, index?:number, data?:string, error?:string}}
+ */
+export function answerRoomFileRequest(room, req, config) {
+  if (!req || req.kind !== 'room-file') return { ok: false, error: '未知请求' }
+  const rel = String(req.path || '').replace(/\\/g, '/')
+  if (!safeRel(rel)) return { ok: false, error: '非法路径' }
+  const root = nodePath.resolve(room.folder)
+  const abs = nodePath.resolve(root, rel)
+  if (abs !== root && !abs.toLowerCase().startsWith(root.toLowerCase() + nodePath.sep.toLowerCase())) return { ok: false, error: '路径越界' }
+  let stat
+  try { stat = nodeFs.statSync(abs) } catch { return { ok: false, error: '文件不存在' } }
+  if (!stat.isFile()) return { ok: false, error: '不是文件' }
+  const cap = Math.max(1, Number(config?.maxFileMB) || 64) * 1024 * 1024
+  if (stat.size > cap) return { ok: false, error: '文件超过大小上限' }
+  const chunks = Math.max(1, Math.ceil(stat.size / RELAY_FILE_CHUNK))
+  if (req.index === undefined || req.index === null) return { ok: true, size: stat.size, chunks }
+  const index = Number(req.index)
+  if (!Number.isInteger(index) || index < 0 || index >= chunks) return { ok: false, error: '分块越界' }
+  const start = index * RELAY_FILE_CHUNK
+  const length = Math.min(RELAY_FILE_CHUNK, stat.size - start)
+  const buffer = Buffer.alloc(length)
+  const fd = nodeFs.openSync(abs, 'r')
+  try { if (length > 0) nodeFs.readSync(fd, buffer, 0, length, start) } finally { nodeFs.closeSync(fd) }
+  return { ok: true, size: stat.size, chunks, index, data: buffer.toString('base64') }
 }

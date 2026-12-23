@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     let uiPrimitives = null
     try { uiPrimitives = require('@deepseek-ai/dsh-client-ui-primitives/client') } catch { uiPrimitives = null }
     const MarkdownText = uiPrimitives && uiPrimitives.MarkdownText ? uiPrimitives.MarkdownText : null
+    const MarkdownDelegateProvider = uiPrimitives && uiPrimitives.MarkdownDelegateProvider ? uiPrimitives.MarkdownDelegateProvider : null
     const UserMessageBubble = uiPrimitives && uiPrimitives.UserMessageBubble ? uiPrimitives.UserMessageBubble : null
     const StateDot = uiPrimitives && uiPrimitives.StateDot ? uiPrimitives.StateDot : null
     const MARKDOWN_LABELS = {
@@ -27,6 +28,35 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     const JOIN_DIALOG_ID = 'ai-room-dialog-join'
     const CREATE_DIALOG_ID = 'ai-room-dialog-create'
     const NICK_DIALOG_ID = 'ai-room-dialog-nickname'
+
+    /** 本地文件路径 → DSH 认证文件路由（图片/文件预览用，和原生聊天一致）。 */
+    function mediaUrlForPath(absPath) {
+      const value = String(absPath || '').replace(/^file:\/\//i, '').trim()
+      if (!value) return undefined
+      if (/^https?:\/\//i.test(value) || value.startsWith('dsh-app://') || value.startsWith('blob:') || value.startsWith('data:')) return value
+      if (!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value)) return undefined
+      try {
+        const base = typeof document !== 'undefined' ? document.baseURI : 'http://localhost/'
+        return new URL('api/file?path=' + encodeURIComponent(value), base).href
+      } catch { return undefined }
+    }
+
+    /** 房间共享文件夹里的相对路径 → 本机绝对路径。 */
+    function resolveRoomPath(folder, raw) {
+      let value = String(raw == null ? '' : raw).trim()
+      if (!value) return ''
+      if (/^file:\/\//i.test(value)) value = value.replace(/^file:\/\//i, '')
+      try { if (/%[0-9a-f]{2}/i.test(value)) value = decodeURIComponent(value) } catch { /* keep literal */ }
+      if (/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value)) return value
+      const base = String(folder || '').replace(/[\\/]+$/, '')
+      const rel = value.replace(/^\.?[\\/]+/, '')
+      return base ? base + '\\' + rel : rel
+    }
+
+    function looksLikeFilePath(value) {
+      const v = String(value || '').trim()
+      return /^(?:[A-Za-z]:[\\/]|\\\\|\/|\.{1,2}[\\/])/.test(v) || /[\\/][^\\/]+\.[A-Za-z0-9]{1,8}$/.test(v)
+    }
 
     async function api(pathname, body) {
       const response = await fetch(API + pathname, body === undefined
@@ -211,11 +241,32 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         }, value))
     }
 
-    function RoomChat({ messages, memberId, showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
+    function RoomChat({ messages, memberId, roomId = '', roomFolder = '', showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
       const scrollStateRef = React.useRef({ initialized: false })
+      const markdownDelegate = MarkdownDelegateProvider && MarkdownText ? {
+        openExternalLink: url => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } },
+        openFile: file => {
+          try {
+            const url = mediaUrlForPath(resolveRoomPath(roomFolder, file && file.path))
+            if (url) window.open(url, '_blank', 'noopener,noreferrer')
+          } catch { /* ignore */ }
+        },
+      } : null
+      const markdownPathImages = MarkdownDelegateProvider && MarkdownText ? {
+        resolve: value => mediaUrlForPath(resolveRoomPath(roomFolder, value)),
+      } : undefined
+      const markdownFileMentions = MarkdownDelegateProvider && MarkdownText ? {
+        resolve: value => {
+          const raw = String(value == null ? '' : value).trim()
+          if (!raw || !looksLikeFilePath(raw)) return undefined
+          const url = mediaUrlForPath(resolveRoomPath(roomFolder, raw))
+          if (!url) return undefined
+          return { title: raw, label: '打开 ' + raw, open: () => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } } }
+        },
+      } : undefined
       React.useEffect(() => {
         const el = listRef.current
         if (!el) return
@@ -280,8 +331,14 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         const showAuthor = showAuthorNames && !sameAuthor && (isAi || !localUser)
         if (isAi) {
           const thinking = typeof m.thinking === 'string' ? m.thinking.trim() : ''
+          const markdown = MarkdownText
+            ? h(MarkdownText, {
+              text: fullText, labels: MARKDOWN_LABELS, variant: 'body',
+              ...(markdownPathImages ? { pathImages: markdownPathImages, fileMentions: markdownFileMentions } : {}),
+            })
+            : null
           const body = MarkdownText
-            ? h(MarkdownText, { text: fullText, labels: MARKDOWN_LABELS, variant: 'body' })
+            ? (markdownDelegate ? h(MarkdownDelegateProvider, markdownDelegate, markdown) : markdown)
             : h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
           rows.push(h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } },
             showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: true, color: c, time: fullTime }) : null,
@@ -786,6 +843,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h(RoomChat, {
             key: 'session-' + sessionId,
             messages, memberId,
+            roomId: room.roomId, roomFolder: room.sharedFolder || '',
             showAuthors: Array.isArray(room.members) && room.members.length > 1,
             running: sessionRunning, quotaOk: room.quotaOk !== false,
             hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,

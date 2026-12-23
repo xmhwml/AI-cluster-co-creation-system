@@ -9,6 +9,7 @@ const sandbox = {
   window: { __ModuleLoader__: { load: cfg => { loaded = cfg } } },
   console,
   crypto: globalThis.crypto,
+  URL: globalThis.URL,
   navigator: { clipboard: { writeText: async () => {} } },
   fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
   setTimeout, clearTimeout, setInterval, clearInterval,
@@ -34,6 +35,9 @@ const React = {
   useRef(value) { return { current: value } },
 }
 function beginHooks(overrides) { hookCursor = 0; hookOverrides = overrides || [] }
+
+// ---------- 宿主 Markdown 组件的最小替身：验证房间聊天把图片/文件委托给 host ----------
+const fakePrimitives = { MarkdownText: 'MarkdownTextFake', MarkdownDelegateProvider: 'MarkdownDelegateFake' }
 
 // ---------- 渲染遍历 ----------
 let texts = []
@@ -63,7 +67,7 @@ const ctx = {
   },
   uiWorkspace: { openSession() {} },
 }
-const plugin = loaded.factory(name => (name === 'react' ? React : {}))
+const plugin = loaded.factory(name => (name === 'react' ? React : name === '@deepseek-ai/dsh-client-ui-primitives/client' ? fakePrimitives : {}))
 plugin.apply(ctx)
 
 function renderPanel(overrides) {
@@ -245,6 +249,28 @@ try {
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))
+
+  // 房间聊天的 AI 回复：图片走 DSH 认证文件路由，本地文件链接交给 MarkdownDelegateProvider 的 openFile，行内路径变可点
+  const fileRoom = {
+    ...fakeRoom,
+    sharedFolder: 'C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4',
+    members: [{ id: 'm-me', side: 'local' }, { id: 'm-peer', side: 'remote' }],
+  }
+  const fileMessages = [{
+    seq: 9, ts: 1797861803000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' },
+    text: '![预览](<C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\预览图.png>)\n[打印版](<C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\打印版STL.zip>)\n`C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\发给代打.txt`',
+  }]
+  beginHooks(['session-a', fileRoom, 'm-me', fileMessages, [], false, false, false, true])
+  texts = []
+  hostNodes = []
+  walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
+  const mdNode = hostNodes.find(n => n.type === 'MarkdownTextFake')
+  const delegateNode = hostNodes.find(n => n.type === 'MarkdownDelegateFake')
+  const imageUrl = mdNode && mdNode.props.pathImages ? mdNode.props.pathImages.resolve('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\预览图.png') : ''
+  check('room AI image resolves via host file route', typeof imageUrl === 'string' && imageUrl.includes('/api/file?path=') && decodeURIComponent(imageUrl).includes('预览图.png'), String(imageUrl))
+  check('room AI markdown gets openFile delegate for local file links', !!delegateNode && typeof delegateNode.props.openFile === 'function' && typeof delegateNode.props.openExternalLink === 'function', JSON.stringify(Object.keys(delegateNode?.props || {})))
+  const mention = mdNode?.props.fileMentions?.resolve('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\发给代打.txt')
+  check('room AI inline file path becomes clickable mention', !!mention && String(mention.title).endsWith('发给代打.txt') && typeof mention.open === 'function', JSON.stringify(mention))
 } catch (error) { check('room frame renders', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)

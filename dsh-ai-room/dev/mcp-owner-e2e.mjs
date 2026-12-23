@@ -56,6 +56,27 @@ try {
   })
   check('owner received peer chat', String(heard?.text || '').includes('E2E握手测试'))
 
+  // 5b. 共享文件同步（纯公网中继、无直连地址）：房主写文件 → 对端分块拉取；对端写回 → 房主拉取
+  const ownerFolder = owner.getRoom(room.id).folder
+  const peerFolder = peer.getRoom(room.id).folder
+  const payload = Buffer.alloc(150000)
+  for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 37 + 11) % 251
+  nodeFs.mkdirSync(nodePath.join(ownerFolder, 'sync-test'), { recursive: true })
+  nodeFs.writeFileSync(nodePath.join(ownerFolder, 'sync-test', 'big.bin'), payload)
+  const gotBig = await waitFor('peer pulls large binary file over relay', () => {
+    try {
+      const b = nodeFs.readFileSync(nodePath.join(peerFolder, 'sync-test', 'big.bin'))
+      return b.length === payload.length && b.equals(payload) ? true : undefined
+    } catch { return undefined }
+  }, 90000, 1000)
+  check('peer pulls large binary file over relay', gotBig === true)
+  const note = '对端写回的文件内容-from-peer'
+  nodeFs.writeFileSync(nodePath.join(peerFolder, 'peer-note.txt'), note, 'utf8')
+  const gotBack = await waitFor('owner pulls peer file over relay', () => {
+    try { return nodeFs.readFileSync(nodePath.join(ownerFolder, 'peer-note.txt'), 'utf8') === note ? true : undefined } catch { return undefined }
+  }, 60000, 1000)
+  check('owner pulls peer file over relay', gotBack === true)
+
   // 6. 房主踢人
   owner.kick(room.id, peer.memberId)
   const kicked = await waitFor('peer learns it was kicked', () => (peer.getRoom(room.id).kicked ? true : undefined))
@@ -68,8 +89,8 @@ try {
   const view = owner.status().find(r => r.roomId === room.id)
   check('owner view: pending empty, members only self', view.pending.length === 0 && view.members.length === 1)
 
-  console.log(`RESULT: ${ok}/10`)
-  process.exitCode = ok === 10 ? 0 : 1
+  console.log(`RESULT: ${ok}/12`)
+  process.exitCode = ok === 12 ? 0 : 1
 } finally {
   owner.stop()
   peer.stop()

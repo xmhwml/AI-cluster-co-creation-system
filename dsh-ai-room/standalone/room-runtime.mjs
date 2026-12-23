@@ -3,7 +3,7 @@
 import nodePath from 'node:path'
 import { RoomHub } from '../lib/room-core.js'
 import { Relay } from '../lib/relay.js'
-import { FileSync } from '../lib/file-sync.js'
+import { FileSync, answerRoomFileRequest } from '../lib/file-sync.js'
 import { deriveRoomKey, passwordStrengthError } from '../lib/crypto.js'
 import { roomIdStrengthError } from '../lib/util.js'
 import { applyPeerResponse, handlePeerRequest } from '../lib/peer-files.js'
@@ -137,6 +137,9 @@ export function createRuntime(options = {}) {
     } catch { /* 无链路时忽略 */ }
   }
   const relay = new Relay(ctx, hub, config)
+  const filesync = new FileSync(ctx, hub, config)
+  filesync.relay = relay
+  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: runtime.displayName, kind: 'system', side: 'local' }, ...msg }, sendRemote)
   relay.handlers = {
     onRemoteMsg: (room, msg, senderId) => {
       try {
@@ -157,20 +160,24 @@ export function createRuntime(options = {}) {
         // 入站消息统一标记为 remote（发送方本地视角是 local），供界面显示与唤醒判定使用。
         const inbound = msg.from ? { ...msg, from: { ...msg.from, side: 'remote' } } : msg
         hub.ingest(room, inbound)
+        if (msg.kind === 'file' && Array.isArray(msg.files)) {
+          filesync.onRemoteFiles(room, msg).catch(error => { try { ctx.logger().warn?.('ai-room filesync failed', error?.message || error) } catch { /* ignore */ } })
+        }
         try { options.onRoomMessage?.(room, inbound) } catch { /* 回调异常不影响收消息 */ }
       } catch (error) { ctx.logger().error('ingest failed', error?.message || error) }
     },
     onMemberState: () => {},
     onPeerRequest: async (room, fromMemberId, inner, reply) => {
       if (!isAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
+      if (inner.req && inner.req.kind === 'room-file') {
+        reply(answerRoomFileRequest(room, inner.req, config))
+        return
+      }
       const res = handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId)
       reply(res)
     },
   }
   relay.start()
-
-  const filesync = new FileSync(ctx, hub, config)
-  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: runtime.displayName, kind: 'system', side: 'local' }, ...msg }, sendRemote)
   for (const room of hub.listRooms()) { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) }
   hub.onRoomOpened(room => { filesync.watchRoom(room).catch(() => {}); relay.joinRoom(room) })
 
@@ -334,6 +341,37 @@ export function createRuntime(options = {}) {
       const stat = fs.statSync(abs)
       if (stat.size > 256 * 1024) return { tooLarge: true, size: stat.size, hint: '文件超过 256KB，请用系统方式读取或让对方缩小' }
       return { size: stat.size, content: fs.readFileSync(abs, 'utf8') }
+    },
+    /** 打开房间共享文件夹内的文件（供面板原样返回图片/附件；严格限制在房间目录内）。 */
+    resolveFile(roomId, rel) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      const fs = require0('node:fs')
+      const root = nodePath.resolve(room.folder)
+      const abs = nodePath.resolve(root, String(rel || ''))
+      if (abs !== root && !abs.toLowerCase().startsWith(root.toLowerCase() + nodePath.sep.toLowerCase())) throw new Error('路径越界')
+      const stat = fs.statSync(abs)
+      if (!stat.isFile()) throw new Error('不是文件')
+      return { abs, size: stat.size }
+    },
+    /** 本机还没有该文件时，按需经中继向对方分块拉取（只拉用户/界面真正要打开的文件）。 */
+    async pullFile(roomId, rel) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (!room.relayConnected) throw new Error('本机没有该文件，且中继未连接，无法从对方拉取')
+      const candidates = [...(room.members && typeof room.members.values === 'function' ? room.members.values() : [])]
+        .filter(m => m && m.id !== hub.memberId)
+      if (room.ownerId && room.ownerId !== hub.memberId) {
+        candidates.sort((a, b) => (a.id === room.ownerId ? -1 : 0) - (b.id === room.ownerId ? -1 : 0))
+      }
+      let lastError = null
+      for (const peer of candidates) {
+        try {
+          await filesync.pullOverRelay(room, rel, peer.id)
+          return runtime.resolveFile(roomId, rel)
+        } catch (error) { lastError = error }
+      }
+      throw lastError || new Error('本机没有该文件，且没有可拉取的对方成员')
     },
     peerRequest(roomId, targetMemberId, req) {
       const room = runtime.getRoom(roomId)

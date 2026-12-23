@@ -62,6 +62,16 @@ try {
   const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')
   check('files list shows shared file', files.ok === true && files.entries.some(e => e.name === 'hello.txt'), JSON.stringify(files))
   check('file preview reads shared file', read.ok === true && read.content === '你好，共享文件', JSON.stringify(read))
+  // 聊天里的图片/文件：/api/raw 原样返回图片字节（带正确 MIME），路径越界被拒绝
+  const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+  nodeFs.writeFileSync(nodePath.join(folder, 'pic.png'), pngBytes)
+  const rawRes = await fetch(base + '/api/raw?roomId=' + encodeURIComponent(roomId) + '&path=pic.png')
+  const rawBuf = Buffer.from(await rawRes.arrayBuffer())
+  check('raw image endpoint returns PNG bytes + mime', rawRes.status === 200 && rawRes.headers.get('content-type') === 'image/png' && rawBuf.equals(pngBytes), rawRes.status + ' ' + rawRes.headers.get('content-type'))
+  const traversalRes = await fetch(base + '/api/raw?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent('../outside.txt'))
+  check('raw endpoint rejects path traversal', traversalRes.status === 404)
+  const pageHtml = await (await fetch(base + '/')).text()
+  check('panel page renders chat image/file markup helper', pageHtml.includes('function msgHtml') && pageHtml.includes('/api/raw?roomId=') && pageHtml.includes('msg-img'))
   // 面板加入房主的房间 → 审批 → 双向聊天
   const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '' })
   const joined = await post('/api/join', { roomId: 'PANELTEST9', password: '' })
