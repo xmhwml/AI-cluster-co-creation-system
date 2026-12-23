@@ -15,6 +15,12 @@ window.__ModuleLoader__.load({
     const DisclosureRow = uiPrimitives && uiPrimitives.DisclosureRow ? uiPrimitives.DisclosureRow : null
     const IconThinkOutlineRegular = uiPrimitives && uiPrimitives.IconThinkOutlineRegular ? uiPrimitives.IconThinkOutlineRegular : null
     const TextShimmer = uiPrimitives && uiPrimitives.TextShimmer ? uiPrimitives.TextShimmer : null
+    // 消息级「复制」：复用原生 Tooltip / 复制图标 / 剪贴板 hook，和 DSH 原生消息底部操作一致。
+    const Tooltip = uiPrimitives && uiPrimitives.Tooltip ? uiPrimitives.Tooltip : null
+    const IconCopyOutlineRegular = uiPrimitives && uiPrimitives.IconCopyOutlineRegular ? uiPrimitives.IconCopyOutlineRegular : null
+    const IconCheckOutlineRegular = uiPrimitives && uiPrimitives.IconCheckOutlineRegular ? uiPrimitives.IconCheckOutlineRegular : null
+    const useClipboardCopy = uiPrimitives && typeof uiPrimitives.useClipboardCopy === 'function' ? uiPrimitives.useClipboardCopy : null
+    const canCopyMessage = !!(Tooltip && IconCopyOutlineRegular && IconCheckOutlineRegular && useClipboardCopy)
     const MARKDOWN_LABELS = {
       code: {
         copyLabel: '复制', copiedLabel: '已复制',
@@ -60,6 +66,36 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     function looksLikeFilePath(value) {
       const v = String(value || '').trim()
       return /^(?:[A-Za-z]:[\\/]|\\\\|\/|\.{1,2}[\\/])/.test(v) || /[\\/][^\\/]+\.[A-Za-z0-9]{1,8}$/.test(v)
+    }
+
+    /** dsh-resource://file/session/<sessionId>/<path>：和原生 openFile 一样交给右侧栏打开（不是浏览器新标签页）。 */
+    function dshFileResourceAddress(sessionId, absPath) {
+      const normalized = String(absPath || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+      const encodeSegment = segment => encodeURIComponent(segment).replace(/%3A/gi, ':')
+      return 'dsh-resource://file/session/' + encodeSegment(String(sessionId || '')) + '/' + normalized.split('/').map(encodeSegment).join('/')
+    }
+
+    // 宿主服务（由 apply 里按需注入；没有时退回浏览器打开）。
+    let hostSidebarRight = null
+    let hostFileDrag = null
+    const safeFileDrag = {
+      prepare: () => Promise.resolve({ release() {}, start() { return false } }),
+      reportFailure() {},
+    }
+
+    /** 打开本地文件：优先用 DSH 原生右侧栏（文件预览/编辑器），与原生聊天一致。 */
+    function openHostFile(rawPath, sessionId, roomFolder) {
+      const raw = String(rawPath == null ? '' : rawPath).trim()
+      if (!raw) return
+      const abs = resolveRoomPath(roomFolder, raw)
+      try {
+        if (hostSidebarRight && sessionId && abs) {
+          hostSidebarRight.openResource(dshFileResourceAddress(sessionId, abs))
+          return
+        }
+      } catch { /* fall through to browser */ }
+      const url = mediaUrlForPath(abs)
+      if (url) { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } }
     }
 
     async function api(pathname, body) {
@@ -286,19 +322,33 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         }, value))
     }
 
-    function RoomChat({ messages, memberId, roomId = '', roomFolder = '', showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
+    /** 原生样式消息操作：复制（图标在复制后变成对勾，Tooltip 提示）。 */
+    function MessageCopy({ text }) {
+      const { copied, onCopy } = useClipboardCopy(text)
+      return h('div', { className: 'lx-msg-actions' },
+        h(Tooltip, { label: copied ? '已复制' : '复制', side: 'bottom' },
+          h('button', {
+            type: 'button', className: 'lx-msg-action',
+            'aria-label': copied ? '已复制' : '复制',
+            onClick: onCopy,
+          }, h(copied ? IconCheckOutlineRegular : IconCopyOutlineRegular))))
+    }
+
+    function RoomChat({ messages, memberId, roomId = '', sessionId = '', roomFolder = '', showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
       const scrollStateRef = React.useRef({ initialized: false })
+      const markdownFileImages = MarkdownDelegateProvider && MarkdownText ? {
+        fileDrag: hostFileDrag || safeFileDrag,
+        resolve: path => mediaUrlForPath(resolveRoomPath(roomFolder, path)),
+        resourceAddress: path => (sessionId ? dshFileResourceAddress(sessionId, resolveRoomPath(roomFolder, path)) : undefined),
+        labels: { open: '打开图片', loading: '加载中…', failed: '加载失败', dialog: '图片预览', close: '关闭' },
+      } : undefined
       const markdownDelegate = MarkdownDelegateProvider && MarkdownText ? {
         openExternalLink: url => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } },
-        openFile: file => {
-          try {
-            const url = mediaUrlForPath(resolveRoomPath(roomFolder, file && file.path))
-            if (url) window.open(url, '_blank', 'noopener,noreferrer')
-          } catch { /* ignore */ }
-        },
+        openFile: file => openHostFile(file && file.path, sessionId, roomFolder),
+        fileImages: markdownFileImages,
       } : null
       const markdownPathImages = MarkdownDelegateProvider && MarkdownText ? {
         resolve: value => mediaUrlForPath(resolveRoomPath(roomFolder, value)),
@@ -309,7 +359,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           if (!raw || !looksLikeFilePath(raw)) return undefined
           const url = mediaUrlForPath(resolveRoomPath(roomFolder, raw))
           if (!url) return undefined
-          return { title: raw, label: '打开 ' + raw, open: () => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } } }
+          return { title: raw, label: '打开 ' + raw, open: () => openHostFile(raw, sessionId, roomFolder) }
         },
       } : undefined
       React.useEffect(() => {
@@ -389,14 +439,16 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: true, color: c, time: fullTime }) : null,
             h('div', { style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } },
               thinking ? h(ThinkingBlock, { text: thinking, pathImages: markdownPathImages, fileMentions: markdownFileMentions, delegate: markdownDelegate }) : null,
-              body)))
+              body),
+            canCopyMessage ? h('div', { style: { display: 'flex', marginTop: 12, marginLeft: -6, minWidth: 0 } }, h(MessageCopy, { text: fullText })) : null))
         } else {
           const bubble = UserMessageBubble
             ? h(UserMessageBubble, { 'data-message-bubble': '', style: { maxWidth: '100%' } }, fullText)
             : h('div', { style: { maxWidth: '100%', background: 'var(--dsw-specific-bubble, rgba(127,127,127,.12))', borderRadius: 'var(--dsw-radius-xl, 16px)', padding: '10px 16px', fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(22px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
           rows.push(h('div', { key, title: fullTime, style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, minWidth: 0 } },
             showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: false, color: c, time: fullTime }) : null,
-            h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, minWidth: 0, maxWidth: 'min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%)' } }, bubble)))
+            h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, minWidth: 0, maxWidth: 'min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%)' } }, bubble),
+            canCopyMessage ? h('div', { style: { display: 'flex', justifyContent: 'flex-end', minWidth: 0 } }, h(MessageCopy, { text: fullText })) : null))
         }
       })
       if (quotaOk === false) {
@@ -618,6 +670,12 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.lx-think-summary-text { display: block; overflow: hidden; text-overflow: ellipsis; }',
       '.lx-think:not([data-preview]) .lx-think-sep, .lx-think:not([data-preview]) .lx-think-summary { display: none; }',
       '.lx-think-body { padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px)); min-width: 0; }',
+      // 原生消息操作行（复制）：28px 图标热区，悬停显示，触屏常显。
+      '.lx-msg-actions { display: flex; align-items: center; gap: 8px; height: calc(28px + var(--dsh-content-font-delta, 0px)); }',
+      '@media (hover: hover) { .lx-msg-actions { opacity: 0; transition: opacity 80ms ease; } .lx-msg-actions:hover, .lx-msg-actions:focus-within { opacity: 1; } }',
+      '.lx-msg-action { display: inline-flex; align-items: center; justify-content: center; width: calc(28px + var(--dsh-content-font-delta, 0px)); height: calc(28px + var(--dsh-content-font-delta, 0px)); padding: 6px; border: none; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; transition: background .1s ease, color .1s ease; }',
+      '.lx-msg-action:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); }',
+      '.lx-msg-action svg { width: 16px; height: 16px; }',
     ].join('\n')
 
     /** 权限选择器（输入框工具行 + 面板房间详情共用）样式：走 DSH 主题 token。 */
@@ -899,7 +957,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } },
           h(RoomChat, {
             key: 'session-' + sessionId,
-            messages, memberId,
+            messages, memberId, sessionId,
             roomId: room.roomId, roomFolder: room.sharedFolder || '',
             showAuthors: Array.isArray(room.members) && room.members.length > 1,
             running: sessionRunning, quotaOk: room.quotaOk !== false,
@@ -1218,6 +1276,11 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     return {
       inject: ['slots'],
       apply(ctx) {
+        // 可选宿主服务：文件用原生右侧栏打开、图片用原生拖拽（没有这些服务时自动退回浏览器）。
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['sidebarRight'], scope => { hostSidebarRight = scope.sidebarRight || null })
+          ctx.inject(['fileDrag'], scope => { hostFileDrag = (scope.fileDrag && scope.fileDrag.actions) || null })
+        }
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist', id: PANEL_ID, order: 25, label: BRAND,
         }, RoomIcon))

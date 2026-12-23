@@ -137,6 +137,7 @@ html[data-theme="light"] .perm-opt.on { background:#ece8ff; }
 .preview { width:min(820px,100%); max-height:88vh; background:var(--panel); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; overflow:hidden; }
 .detail-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; border-bottom:1px solid var(--line); }
 .preview pre { margin:0; padding:12px 14px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; line-height:1.6; background:var(--input); color:var(--text); }
+.preview-img { display:block; max-width:100%; max-height:70vh; margin:0 auto; object-fit:contain; border-radius:8px; }
 .notice { background:#2b2517; border:1px solid #5a4a24; color:#e9c98f; border-radius:9px; padding:8px 10px; font-size:11.5px; margin-top:10px; line-height:1.6; }
 html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; color:#7a5410; }
 @media (max-width: 820px) {
@@ -294,10 +295,12 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       if (/^https?:\/\//i.test(t) || (isImg && /^data:image\//i.test(t))) href = t;
       else href = assetHref(room, target);
       if (!href) return null;
+      var rel = roomRelOf(target, room);
+      var dataRel = rel && !/[\\/]$/.test(rel) ? ' data-rel="' + esc(rel) + '" data-img="' + (isImg ? '1' : '0') + '"' : '';
       if (isImg) {
-        return '<a class="msg-img-link" href="' + esc(href) + '" target="_blank" rel="noopener"><img class="msg-img" src="' + esc(href) + '" alt="' + esc(label || '图片') + '" loading="lazy"></a>';
+        return '<a class="msg-img-link" href="' + esc(href) + '"' + dataRel + ' target="_blank" rel="noopener"><img class="msg-img" src="' + esc(href) + '" alt="' + esc(label || '图片') + '" loading="lazy"></a>';
       }
-      return '<a class="msg-file" href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(label || t) + '</a>';
+      return '<a class="msg-file" href="' + esc(href) + '"' + dataRel + ' target="_blank" rel="noopener">' + esc(label || t) + '</a>';
     }
     /** 把消息里的 Markdown 图片/链接、行内路径变成可显示/可打开的 HTML；其余文本仍按纯文本转义显示。 */
     function msgHtml(text, room) {
@@ -313,12 +316,12 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
           var code = m[5];
           if (looksFileCode(code)) {
             var href = assetHref(room, code);
-            if (href) html = '<a class="msg-file" href="' + esc(href) + '" target="_blank" rel="noopener">📄 ' + esc(code) + '</a>';
+            if (href) html = '<a class="msg-file" href="' + esc(href) + '" data-rel="' + esc(roomRelOf(code, room) || '') + '" data-img="0" target="_blank" rel="noopener">📄 ' + esc(code) + '</a>';
           }
           if (html == null) html = '<code class="msg-code">' + esc(code) + '</code>';
         } else if (m[6] !== undefined) {
           var href2 = assetHref(room, m[6]);
-          if (href2) html = '<a class="msg-file" href="' + esc(href2) + '" target="_blank" rel="noopener">📄 ' + esc(m[6]) + '</a>';
+          if (href2) html = '<a class="msg-file" href="' + esc(href2) + '" data-rel="' + esc(roomRelOf(m[6], room) || '') + '" data-img="0" target="_blank" rel="noopener">📄 ' + esc(m[6]) + '</a>';
         }
         if (html == null) html = esc(m[0]);
         out += html;
@@ -336,6 +339,31 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       var first = (nl < 0 ? value : value.slice(0, nl)).replace(/\*\*/g, '').trim();
       var preview = first ? '<span class="msg-think-preview"><span class="msg-think-dot"></span><span class="msg-think-summary">' + esc(first) + '</span></span>' : '';
       return '<details class="msg-think"><summary>' + THINK_ICON + '<span class="msg-think-title">思考过程</span>' + preview + '<span class="msg-think-chev" aria-hidden="true"></span></summary><div class="msg-think-body">' + esc(value) + '</div></details>';
+    }
+    function isTextAsset(rel) { return /\.(txt|md|json|log|csv|py|js|ts|html?|css|xml|yaml|yml|ini|conf|mjs|cjs)$/i.test(String(rel || '')); }
+    /** 面板里的「侧栏预览」：图片在弹窗里看大图，文本在弹窗里看内容，其他文件仍新标签打开/下载。 */
+    function openAsset(rel, forceImage) {
+      if (!detailId || !rel) return;
+      var url = '/api/raw?roomId=' + enc(detailId) + '&path=' + enc(rel);
+      var isImg = forceImage || isImageTarget(rel);
+      if (isImg) {
+        $('#pTitle').textContent = rel;
+        var pc = $('#pContent'); pc.innerHTML = '';
+        var img = document.createElement('img'); img.className = 'preview-img'; img.src = url; img.alt = rel;
+        pc.appendChild(img);
+        $('#preview').classList.remove('hidden');
+        return;
+      }
+      if (isTextAsset(rel)) {
+        $('#pTitle').textContent = rel;
+        $('#pContent').textContent = '加载中…';
+        $('#preview').classList.remove('hidden');
+        fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+          .then(function (text) { $('#pContent').textContent = text.length > 200000 ? text.slice(0, 200000) + '\n…（已截断）' : text; })
+          .catch(function (e) { $('#pContent').textContent = '打开失败：' + (e && e.message ? e.message : e); });
+        return;
+      }
+      window.open(url, '_blank', 'noopener');
     }
 
   // ---------- transports ----------
@@ -648,6 +676,12 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   }
 
   document.addEventListener('click', function (ev) {
+    var assetLink = ev.target && ev.target.closest ? ev.target.closest('a.msg-file, a.msg-img-link') : null;
+    if (assetLink && assetLink.getAttribute('data-rel')) {
+      ev.preventDefault();
+      openAsset(assetLink.getAttribute('data-rel'), assetLink.getAttribute('data-img') === '1');
+      return;
+    }
     var el = ev.target.closest ? ev.target.closest('[data-action]') : null; if (!el) return;
     var action = el.getAttribute('data-action');
     var p = null;
@@ -700,11 +734,15 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       var parts = filesPath.split('/'); parts.pop(); p = loadFiles(parts.join('/'));
     } else if (action === 'preview-file') {
       var path = el.getAttribute('data-path');
-      p = dataRead(detailId, path).then(function (d) {
-        $('#pTitle').textContent = path;
-        $('#pContent').textContent = (d && d.tooLarge) ? ('文件过大（' + d.size + ' 字节）：' + (d.hint || '请用文件管理器打开')) : ((d && d.content != null) ? String(d.content) : '（空文件）');
-        $('#preview').classList.remove('hidden');
-      });
+      if (isImageTarget(path)) {
+        openAsset(path, true);
+      } else {
+        p = dataRead(detailId, path).then(function (d) {
+          $('#pTitle').textContent = path;
+          $('#pContent').textContent = (d && d.tooLarge) ? ('文件过大（' + d.size + ' 字节）：' + (d.hint || '请用文件管理器打开')) : ((d && d.content != null) ? String(d.content) : '（空文件）');
+          $('#preview').classList.remove('hidden');
+        });
+      }
     } else if (action === 'close-preview') {
       $('#preview').classList.add('hidden');
     }

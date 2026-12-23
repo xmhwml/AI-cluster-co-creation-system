@@ -49,6 +49,10 @@ const fakePrimitives = {
   DisclosureRow: FakeDisclosureRow,
   IconThinkOutlineRegular: 'ThinkIconFake',
   TextShimmer: 'TextShimmerFake',
+  Tooltip: 'TooltipFake',
+  IconCopyOutlineRegular: 'CopyIconFake',
+  IconCheckOutlineRegular: 'CheckIconFake',
+  useClipboardCopy: () => ({ copied: false, onCopy: () => {} }),
 }
 
 // ---------- 渲染遍历 ----------
@@ -72,12 +76,17 @@ function walk(node) {
   if (node.props && node.props.children && node.props.children !== undefined) walk(node.props.children)
 }
 let registered = {}
+const sidebarOpened = []
 const ctx = {
   slots: {
     inject(name, fn) { fn() },
     register(spec, component) { registered[spec.name] = component; return () => {} },
   },
   uiWorkspace: { openSession() {} },
+  inject(names, fn) {
+    if (names.includes('sidebarRight')) fn({ sidebarRight: { openResource: url => sidebarOpened.push(url) } })
+    if (names.includes('fileDrag')) fn({ fileDrag: { actions: { prepare: async () => ({ release() {}, start() { return false } }), reportFailure() {} } } })
+  },
 }
 const plugin = loaded.factory(name => (name === 'react' ? React : name === '@deepseek-ai/dsh-client-ui-primitives/client' ? fakePrimitives : {}))
 plugin.apply(ctx)
@@ -257,6 +266,7 @@ try {
     && Array.isArray(lastDisclosureRow?.collapsedContent) && lastDisclosureRow.collapsedContent.length === 2
     && !!lastDisclosureRow?.icon,
     JSON.stringify({ title: lastDisclosureRow?.title, open: lastDisclosureRow?.open, wrapType: thinkingBodyWrap?.type, bodyType: thinkingBody?.type, variant: thinkingBody?.props?.variant }))
+  check('AI message has native copy action (Tooltip + copy icon)', hostNodes.some(n => n.type === 'TooltipFake' && n.props?.label === '复制'), JSON.stringify(hostNodes.filter(n => n.type === 'TooltipFake').map(n => n.props?.label)))
   // 空对话：只显示房间信息，不再有交接单按钮
   beginHooks(['session-a', fakeRoom, 'm-me', [], [], false, false, false, true])
   texts = []
@@ -296,6 +306,19 @@ try {
   check('room AI markdown gets openFile delegate for local file links', !!delegateNode && typeof delegateNode.props.openFile === 'function' && typeof delegateNode.props.openExternalLink === 'function', JSON.stringify(Object.keys(delegateNode?.props || {})))
   const mention = mdNode?.props.fileMentions?.resolve('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\发给代打.txt')
   check('room AI inline file path becomes clickable mention', !!mention && String(mention.title).endsWith('发给代打.txt') && typeof mention.open === 'function', JSON.stringify(mention))
+  // 文件链接交给 DSH 原生右侧栏（dsh-resource://file/session/<sessionId>/<path>），不是浏览器新标签页
+  sidebarOpened.length = 0
+  delegateNode.props.openFile({ path: 'C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\打印版STL.zip' })
+  check('room AI local file links open in native DSH sidebar',
+    sidebarOpened.length === 1 && sidebarOpened[0].startsWith('dsh-resource://file/session/session-a/') && decodeURIComponent(sidebarOpened[0]).endsWith('打印版STL.zip'),
+    JSON.stringify(sidebarOpened))
+  const fimg = delegateNode.props.fileImages
+  const fimgUrl = typeof fimg?.resolve === 'function' ? fimg.resolve('代打资料/预览图.png') : ''
+  check('room AI images get native lightbox/drag + resource address',
+    !!fimg && typeof fimg.fileDrag?.prepare === 'function' && typeof fimg.resolve === 'function'
+    && typeof fimg.resourceAddress === 'function' && fimg.resourceAddress('代打资料/预览图.png').startsWith('dsh-resource://file/session/session-a/')
+    && fimgUrl.includes('/api/file?path=') && fimg.labels?.open === '打开图片',
+    JSON.stringify({ url: String(fimgUrl), labels: fimg?.labels }))
 } catch (error) { check('room frame renders', false, error.stack || String(error)) }
 
 console.log(`RESULT: ${ok}/${total}`)
