@@ -92,6 +92,14 @@ try {
   }
   const latest = await fetchLatestRelease({ fetchImpl: fallbackFetch, latestUrls: ['http://fake/latest.json'], indexUrls: ['http://fake/market/index.json'] })
   check('fetchLatestRelease falls back to market index', latest.version === '1.9.0' && latest.tgz.includes('v1.9.0'), JSON.stringify(latest))
+  // @main/latest.json 缓存滞后返回旧版，而市场索引已经是新版：取更高的版本
+  const staleLatestFetch = async url => {
+    if (String(url).includes('latest.json')) return { ok: true, json: async () => ({ version: '1.9.0' }) }
+    if (String(url).includes('market/index.json')) return { ok: true, json: async () => ({ plugins: [{ name: 'dsh-ai-room', versions: [{ version: '1.9.0' }, { version: '1.10.0' }] }] }) }
+    return { ok: false, status: 404 }
+  }
+  const newer = await fetchLatestRelease({ fetchImpl: staleLatestFetch, latestUrls: ['http://fake/latest.json'], indexUrls: ['http://fake/market/index.json'] })
+  check('stale latest.json does not hide a newer market index version', newer.version === '1.10.0' && newer.tgz.includes('v1.10.0'), JSON.stringify(newer))
 } catch (error) {
   console.error('TEST-FAIL', error?.stack || error)
   process.exitCode = 1

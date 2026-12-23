@@ -313,6 +313,9 @@ export class RoomHub {
       ts: m.ts || 0,
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
       text: dedupeRepeatedText(m.text).slice(0, 4000),
+      ...(typeof m.thinking === 'string' && m.thinking.trim() !== ''
+        ? { thinking: dedupeRepeatedText(m.thinking).slice(0, 8000) }
+        : {}),
     }))
   }
 

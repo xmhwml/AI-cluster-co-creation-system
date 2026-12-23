@@ -4,7 +4,7 @@
 
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
-import { assistantTextOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+import { assistantTextOf, assistantThinkingOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 import { selectorTargetIds } from './permissions.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
@@ -218,6 +218,7 @@ export class SessionBridge {
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (event.type === 'assistant/message') {
           const text = assistantTextOf(event.data)
+          const thinking = assistantThinkingOf(event.data)
           if (!text) continue
           // 同一段回复可能落两条事件（attempt + committed），15 秒内完全相同只处理一次。
           const now = Date.now()
@@ -226,7 +227,11 @@ export class SessionBridge {
           if (now < (binding.suppressUntil || 0)) continue // 静默窗内：对方 AI 输出引发的本机反应不上墙
           binding.lastAssistantText = text
           binding.lastAssistantAt = now
-          const stored = this.sendOutbound(room, { from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv }, kind: 'chat', text })
+          const stored = this.sendOutbound(room, {
+            from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv },
+            kind: 'chat', text,
+            ...(thinking ? { thinking } : {}),
+          })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
           if (room.localQuotaOk === false) this.setQuota(room, true)
         } else if (event.type === 'assistant/attempt' || event.type === 'turn/end') {
@@ -355,6 +360,9 @@ export class SessionBridge {
       id: String(m.id), ts: m.ts || Date.now(), seq: m.seq || 0, kind: 'chat',
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
       text: dedupeRepeatedText(m.text).slice(0, 600),
+      ...(typeof m.thinking === 'string' && m.thinking.trim() !== ''
+        ? { thinking: dedupeRepeatedText(m.thinking).slice(0, 8000) }
+        : {}),
     }))
   }
 
@@ -409,10 +417,14 @@ export class SessionBridge {
         messages.push({ seq, ts, kind: 'chat', from: { id: this.hub.memberId, name: localName, kind: 'user', side: 'local' }, text })
       } else if (ev.type === 'assistant/message') {
         const text = assistantTextOf(ev.data)
+        const thinking = assistantThinkingOf(ev.data)
         if (!text) continue
         const prev = messages[messages.length - 1]
-        if (prev && prev.from.kind === 'ai' && prev.text === text) continue
-        messages.push({ seq, ts, kind: 'chat', from: { id: this.hub.memberId, name: localName, kind: 'ai', side: 'local' }, text })
+        if (prev && prev.from.kind === 'ai' && prev.text === text && (prev.thinking || '') === (thinking || '')) continue
+        messages.push({
+          seq, ts, kind: 'chat', from: { id: this.hub.memberId, name: localName, kind: 'ai', side: 'local' }, text,
+          ...(thinking ? { thinking } : {}),
+        })
       }
     }
     const hasMore = Boolean(page && page.hasMore) || messages.length > limit

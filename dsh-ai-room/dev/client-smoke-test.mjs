@@ -220,14 +220,14 @@ try {
   const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a', quotaOk: true }
   const fakeMessages = [
     { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
-    { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复' },
+    { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复', thinking: '这是本机 AI 的思考内容' },
     { seq: 3, ts: 1797861802000, from: { id: 'system', name: 'ai-room', kind: 'system' }, text: '系统备注' },
   ]
   beginHooks(['session-a', fakeRoom, 'm-me', fakeMessages, [], false, false, false, true])
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
-  check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 600))
+  check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('思考过程') && frameText.includes('这是本机 AI 的思考内容') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 700))
   // 空对话：只显示房间信息，不再有交接单按钮
   beginHooks(['session-a', fakeRoom, 'm-me', [], [], false, false, false, true])
   texts = []

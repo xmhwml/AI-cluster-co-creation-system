@@ -181,6 +181,36 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
      * 房间聊天：视觉沿用 DSH 原生聊天——用户右侧浅色气泡、AI 左侧 Markdown（无气泡）、
      * 原生分隔线/状态行/回到最新按钮。只显示当前对话自己的记录。
      */
+    /** 共享房间里的 AI 思考过程：折叠展示，点「思考过程」展开，不挤占正文。 */
+    function ThinkingBlock({ text }) {
+      const value = String(text || '').trim()
+      if (!value) return null
+      return h('details', {
+        style: {
+          margin: '2px 0 6px', minWidth: 0,
+          color: 'var(--dsw-alias-label-secondary, #555)',
+          fontSize: 'calc(var(--dsh-content-font-size, 14px) - 1px)',
+          lineHeight: 'calc(22px + var(--dsh-content-font-delta, 0px))',
+        },
+      },
+        h('summary', {
+          style: {
+            cursor: 'pointer', userSelect: 'none', width: 'fit-content',
+            color: 'var(--dsw-alias-label-tertiary, #777)',
+            fontSize: 'calc(var(--dsh-content-font-size, 14px) - 2px)',
+          },
+        }, '思考过程'),
+        h('div', {
+          style: {
+            marginTop: 4, padding: '6px 10px', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+            borderLeft: '2px solid var(--dsw-alias-border-l3, rgba(127,127,127,.25))',
+            borderRadius: 6,
+            background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.06))',
+            color: 'var(--dsw-alias-label-secondary, #555)',
+          },
+        }, value))
+    }
+
     function RoomChat({ messages, memberId, showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [atBottom, setAtBottom] = React.useState(true)
@@ -249,12 +279,15 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         const localUser = !isAi && from.id === memberId
         const showAuthor = showAuthorNames && !sameAuthor && (isAi || !localUser)
         if (isAi) {
+          const thinking = typeof m.thinking === 'string' ? m.thinking.trim() : ''
           const body = MarkdownText
             ? h(MarkdownText, { text: fullText, labels: MARKDOWN_LABELS, variant: 'body' })
             : h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, fullText)
           rows.push(h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } },
             showAuthor ? h(AuthorLine, { name: from.name || '对方', isAi: true, color: c, time: fullTime }) : null,
-            h('div', { style: { minWidth: 0, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } }, body)))
+            h('div', { style: { minWidth: 0, fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))', color: 'var(--dsw-alias-label-primary)' } },
+              thinking ? h(ThinkingBlock, { text: thinking }) : null,
+              body)))
         } else {
           const bubble = UserMessageBubble
             ? h(UserMessageBubble, { 'data-message-bubble': '', style: { maxWidth: '100%' } }, fullText)

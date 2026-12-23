@@ -157,6 +157,8 @@ node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <�
 
 **自动更新（v1.9.0 起）**：词元工坊插件在加载后约 15 秒、之后每 6 小时检查一次 `releases/latest.json`；有新版时通过 DSH 的 `pluginManager` 更新（`update == 'registry'` 用 `updateBundle`，tarball URL 安装用 `installBundle` 安装版本化 tgz）。`link:` 开发安装自动跳过。因为插件 `apply()` 运行在 HMR 事务上下文里，更新操作放在一个带随机密钥的匿名本机路由 `/ai-room-auto-update` 里执行（由 webServer 根上下文调用 pluginManager），定时器只做检查并自请求该路由。配置 `autoUpdate: false` 可关闭，`autoUpdateIntervalHours` 调整间隔，状态写 `~/ai-rooms/.auto-update.json`。外部 AI 侧（panel / MCP / bridge）在 `standalone/auto-update.mjs` 里实现：启动检查、下载版本化 tgz、校验解包、替换安装目录（含 `.git` 的开发目录与 `lingxi-dist` 跳过），节流 6 小时并写 `~/.lingxi/.auto-update.json`；`LINGXI_AUTO_UPDATE=0` 关闭；当前进程仍运行旧代码，下次启动生效。
 
+**AI 思考过程（v1.11.0 起）**：房间聊天的 AI 回复会从 DSH 会话事件的 `reasoning` 内容块里提取思考文本，单独放在消息的 `thinking` 字段（不混进正文），在词元工坊的 RoomFrame 和独立/内嵌面板里以可展开的「思考过程」显示。本地 AI 回复随房间广播同步 `thinking`，其他成员的面板聊天也能展开查看；`room-log.jsonl` 会保存该字段，`transcript.md` 不写思考。思考只用于显示与同步，不会注入对方 AI 的提示词，不额外消耗 token；升级前的旧消息没有该字段。
+
 ### 命令行 CLI（可选）
 
 ```bash

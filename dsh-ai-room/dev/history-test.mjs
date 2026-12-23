@@ -21,7 +21,7 @@ const ingested = []
 const me = { memberId: 'me', machine: 'testbox', selfQuota: '10 CNY' }
 const fakeEvents = [
   { type: 'event', event: { type: 'user/message', seq: 1, time: 1797830000000, data: { content: [{ type: 'text', text: '我自己的用户消息' }] } } },
-  { type: 'event', event: { type: 'assistant/message', seq: 2, time: 1797830001000, data: { message: { content: [{ type: 'text', text: '我自己的 AI 回复' }] }, stream: [{ chunk: { type: 'text', text: '我自己的 AI 回复' } }] } } },
+  { type: 'event', event: { type: 'assistant/message', seq: 2, time: 1797830001000, data: { message: { content: [{ type: 'reasoning', text: '我自己的思考过程' }, { type: 'text', text: '我自己的 AI 回复' }] }, stream: [{ chunk: { type: 'text', text: '我自己的 AI 回复' } }] } } },
   { type: 'event', event: { type: 'user/message', seq: 3, time: 1797830002000, data: { content: [{ type: 'text', text: '【房间 666666】来自对方（组员）：\n对方的请求' }] } } },
   { type: 'event', event: { type: 'user/message', seq: 4, time: 1797830003000, data: { content: [{ type: 'text', text: '【房间 666666 对话记录】以下是本房间此前的对话（旧版注入，不应显示）' }] } } },
   { type: 'event', event: { type: 'user/message', seq: 5, time: 1797830004000, data: { content: [{ type: 'text', text: '【灵犀交接】请把当前对话的进展整理成一份交接单' }] } } },
@@ -82,6 +82,7 @@ check('readSessionChat returns local user + AI + peer injection',
   texts.includes('我自己的用户消息') && texts.includes('我自己的 AI 回复') && texts.includes('对方的请求'),
   JSON.stringify(texts))
 check('readSessionChat hides legacy history injection', !texts.some(t => t.includes('旧版注入')), JSON.stringify(texts))
+check('readSessionChat returns the AI thinking separately from its answer', chat.messages.some(m => m.text === '我自己的 AI 回复' && m.thinking === '我自己的思考过程') && !texts.some(t => t.includes('我自己的思考过程')), JSON.stringify(chat.messages))
 check('readSessionChat marks handover prompt as a note', chat.messages.some(m => m.from?.kind === 'system' && m.text.includes('交接单')), JSON.stringify(chat.messages))
 check('readSessionChat flags hasMore and returns oldestSeq', chat.hasMore === true && chat.oldestSeq === 1, JSON.stringify({ hasMore: chat.hasMore, oldestSeq: chat.oldestSeq }))
 

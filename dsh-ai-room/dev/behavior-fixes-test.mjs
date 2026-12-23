@@ -5,7 +5,7 @@ import nodeFs from 'node:fs'
 import nodeOs from 'node:os'
 
 const lib = async n => await import(pathToFileURL(nodePath.join('D:\\', '插件', 'dsh-ai-room', 'lib', n)).href)
-const { assistantTextOf } = await lib('util.js')
+const { assistantTextOf, assistantThinkingOf } = await lib('util.js')
 const { handlePeerRequest, resolveAllowed } = await lib('peer-files.js')
 const { SessionBridge } = await lib('session-bridge.js')
 const { Room, RoomHub } = await lib('room-core.js')
@@ -22,6 +22,7 @@ const doubleEvent = {
 }
 check('assistantTextOf does not duplicate message+stream', assistantTextOf(doubleEvent) === '你好，我是回复', assistantTextOf(doubleEvent))
 check('assistantTextOf falls back to plain payload', assistantTextOf([{ type: 'text', text: '旧结构' }]) === '旧结构')
+check('assistantThinkingOf extracts reasoning block, not answer text', assistantThinkingOf(doubleEvent) === '思考' && !assistantThinkingOf(doubleEvent).includes('你好'), assistantThinkingOf(doubleEvent))
 
 // 2) 对等文件读取：按「允许读文件」选择器授权；默认仅共享工作区，可选整台电脑
 const root = nodePath.join(nodeOs.tmpdir(), 'air-fix-test-' + Date.now())
@@ -109,10 +110,11 @@ const before = prompts.length
 await bridge.admitInbound(room2, { id: 'q-in-1', kind: 'chat', wake: ['m-me'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '额度用尽时的房间消息' })
 await new Promise(r => setTimeout(r, 80))
 check('room message is NOT prompted while quota exhausted', prompts.length === before && Array.isArray(room2._deferredPrompts) && room2._deferredPrompts.length === 1)
-streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '恢复后的本地回复' }] }, stream: [{ chunk: { type: 'text', text: '恢复后的本地回复' } }] } } })
+streams.get('s1').emit({ type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'reasoning', text: '恢复前的思考' }, { type: 'text', text: '恢复后的本地回复' }] }, stream: [{ chunk: { type: 'text', text: '恢复后的本地回复' } }] } } })
 await new Promise(r => setTimeout(r, 150))
 check('successful assistant message restores quota and flushes deferred prompt', room2.localQuotaOk === true && prompts.length === before + 1 && prompts[prompts.length - 1].content[0].text.includes('额度用尽时的房间消息'))
 check('assistant reply broadcast exactly once (not duplicated)', broadcasts.filter(b => b.from?.kind === 'ai' && b.text === '恢复后的本地回复').length === 1)
+check('assistant reply broadcast carries its thinking', broadcasts.some(b => b.from?.kind === 'ai' && b.text === '恢复后的本地回复' && b.thinking === '恢复前的思考'), JSON.stringify(broadcasts.slice(-3)))
 
 // 3b) 命令唤醒：无 wake 不唤醒；发送方 wake 选中本机就注入（不再有接收方「承担token」门控）；对方 AI 输出只缓存上下文
 const toggleRoom = new Room('room-toggles', 'k', roomFolder, {})

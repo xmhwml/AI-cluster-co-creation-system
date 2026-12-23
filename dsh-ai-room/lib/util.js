@@ -119,6 +119,33 @@ export function assistantTextOf(data) {
   return textOf(data)
 }
 
+/**
+ * Collect reasoning/thinking text: content blocks like {type:'reasoning', text} or
+ * {type:'thinking', text}, plus a plain `reasoning` string field.
+ */
+export function collectThinking(node, depth = 0, out = []) {
+  if (out.length >= 32 || depth > 8 || node === null || node === undefined) return out
+  if (typeof node === 'string') return out
+  if (Array.isArray(node)) { for (const item of node) collectThinking(item, depth + 1, out); return out }
+  if (typeof node === 'object') {
+    if ((node.type === 'reasoning' || node.type === 'thinking') && typeof node.text === 'string') { out.push(node.text); return out }
+    if (typeof node.reasoning === 'string' && node.reasoning.trim() !== '') { out.push(node.reasoning); return out }
+    for (const key of Object.keys(node)) {
+      const value = node[key]
+      if (value && typeof value === 'object') collectThinking(value, depth + 1, out)
+    }
+  }
+  return out
+}
+
+/** Reasoning text of an assistant/message event payload (bounded; empty when none). */
+export function assistantThinkingOf(data, max = 8000) {
+  const source = data && typeof data === 'object' && data.message && typeof data.message === 'object' ? data.message : data
+  const parts = collectThinking(source)
+  const joined = parts.filter(part => part.trim() !== '').join('\n').trim()
+  return joined.length > max ? joined.slice(0, max) + '…' : joined
+}
+
 /** Collapse a text that is the same block repeated twice (old duplicated room-log entries). */
 export function dedupeRepeatedText(text) {
   const t = String(text ?? '')

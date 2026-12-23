@@ -50,8 +50,13 @@ try {
   await sleep(300)
   const chats = await get('/api/chats?roomId=' + encodeURIComponent(roomId))
   check('send + chats through panel', sent.ok === true && chats.messages.some(m => m.text === '面板里发的消息'), JSON.stringify(chats).slice(0, 200))
-  // 共享文件夹
+  // 共享房间里的 AI 思考：room-log 里带 thinking 的聊天消息，面板接口原样返回
   const folder = (await get('/api/state')).rooms.find(r => r.roomId === roomId).sharedFolder
+  nodeFs.appendFileSync(nodePath.join(folder, 'room-log.jsonl'), JSON.stringify({ id: 'think-1', ts: Date.now(), from: { id: 'm-other', name: '对方', kind: 'ai' }, kind: 'chat', text: '带思考的回复', thinking: '对方的思考过程' }) + '\n', 'utf8')
+  await sleep(200)
+  const chatsWithThinking = await get('/api/chats?roomId=' + encodeURIComponent(roomId))
+  check('panel chats returns AI thinking', chatsWithThinking.messages.some(m => m.text === '带思考的回复' && m.thinking === '对方的思考过程'), JSON.stringify(chatsWithThinking.messages.slice(-2)))
+  // 共享文件夹
   nodeFs.writeFileSync(nodePath.join(folder, 'hello.txt'), '你好，共享文件', 'utf8')
   const files = await get('/api/files?roomId=' + encodeURIComponent(roomId))
   const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')

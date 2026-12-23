@@ -56,36 +56,38 @@ async function fetchJson(fetchImpl, url, timeoutMs) {
   return await res.json()
 }
 
-/** 读取最新发布信息：优先 releases/latest.json，失败时回退到插件市场索引。 */
+/**
+ * 读取最新发布信息：同时查 releases/latest.json 与插件市场索引，取版本号最高的一个。
+ * 这样单个 CDN 路径缓存滞后（例如 @main/latest.json 还是旧版本）时也能发现新版本。
+ */
 export async function fetchLatestRelease(options = {}) {
   const fetchImpl = options.fetchImpl || fetch
   const timeoutMs = options.timeoutMs || 8000
   const errors = []
+  const tasks = []
   for (const url of options.latestUrls || LATEST_URLS) {
-    try {
+    tasks.push((async () => {
       const data = await fetchJson(fetchImpl, url, timeoutMs)
-      if (data && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
-        const fallback = releaseUrls(data.version)
-        return {
-          version: data.version,
-          tgz: typeof data.tgz === 'string' && data.tgz ? data.tgz : fallback.tgz,
-          zip: typeof data.zip === 'string' && data.zip ? data.zip : fallback.zip,
-          githubTgz: fallback.githubTgz,
-          registry: typeof data.registry === 'string' && data.registry ? data.registry : fallback.registry,
-          source: url,
-        }
+      if (!data || typeof data.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(data.version)) throw new Error(`${url}: 缺少 version`)
+      const fallback = releaseUrls(data.version)
+      return {
+        version: data.version,
+        tgz: typeof data.tgz === 'string' && data.tgz ? data.tgz : fallback.tgz,
+        zip: typeof data.zip === 'string' && data.zip ? data.zip : fallback.zip,
+        githubTgz: fallback.githubTgz,
+        registry: typeof data.registry === 'string' && data.registry ? data.registry : fallback.registry,
+        source: url,
       }
-      errors.push(`${url}: 缺少 version`)
-    } catch (error) { errors.push(error?.message || String(error)) }
+    })().catch(error => { errors.push(error?.message || String(error)); return null }))
   }
   for (const url of options.indexUrls || INDEX_URLS) {
-    try {
+    tasks.push((async () => {
       const data = await fetchJson(fetchImpl, url, timeoutMs)
       const plugin = (data?.plugins || []).find(p => p && p.name === 'dsh-ai-room')
       const versions = (plugin?.versions || []).map(v => v && v.version).filter(v => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v))
       versions.sort(compareVersions)
       const version = versions[versions.length - 1]
-      if (!version) { errors.push(`${url}: 索引里没有版本`); continue }
+      if (!version) throw new Error(`${url}: 索引里没有版本`)
       const fallback = releaseUrls(version)
       return {
         version,
@@ -95,9 +97,12 @@ export async function fetchLatestRelease(options = {}) {
         registry: fallback.registry,
         source: url,
       }
-    } catch (error) { errors.push(error?.message || String(error)) }
+    })().catch(error => { errors.push(error?.message || String(error)); return null }))
   }
-  throw new Error('无法获取灵犀最新版本：' + errors.join('; '))
+  const candidates = (await Promise.all(tasks)).filter(Boolean)
+  if (!candidates.length) throw new Error('无法获取灵犀最新版本：' + errors.join('; '))
+  candidates.sort((a, b) => compareVersions(a.version, b.version))
+  return candidates[candidates.length - 1]
 }
 
 /** 解出 npm tgz：返回 Map<条目名, { data?: Buffer, dir?: true, mode?: number }>。 */
