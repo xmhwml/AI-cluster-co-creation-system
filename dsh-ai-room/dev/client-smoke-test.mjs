@@ -322,7 +322,7 @@ try {
   check('room AI inline file path becomes clickable mention', !!mention && String(mention.title).endsWith('发给代打.txt') && typeof mention.open === 'function', JSON.stringify(mention))
   // 文件链接交给 DSH 原生右侧栏（dsh-resource://file/session/<sessionId>/<path>），不是浏览器新标签页
   sidebarOpened.length = 0
-  delegateNode.props.openFile({ path: 'C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\打印版STL.zip' })
+  delegateNode.props.openFile('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\打印版STL.zip')
   check('room AI local file links open in native DSH sidebar',
     sidebarOpened.length === 1 && sidebarOpened[0].startsWith('dsh-resource://file/session/session-a/') && decodeURIComponent(sidebarOpened[0]).endsWith('打印版STL.zip'),
     JSON.stringify(sidebarOpened))

@@ -416,7 +416,11 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       } : undefined
       const markdownDelegate = MarkdownDelegateProvider && MarkdownText ? {
         openExternalLink: url => { try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ } },
-        openFile: file => openHostFile(file && file.path, sessionId, roomFolder),
+        // 原生 Markdown 以字符串路径调用 openFile(path, options)；兼容对象形式。
+        openFile: (fileOrPath) => {
+          const raw = typeof fileOrPath === 'string' ? fileOrPath : (fileOrPath && fileOrPath.path)
+          openHostFile(raw, sessionId, roomFolder)
+        },
         fileImages: markdownFileImages,
       } : null
       const markdownPathImages = MarkdownDelegateProvider && MarkdownText ? {

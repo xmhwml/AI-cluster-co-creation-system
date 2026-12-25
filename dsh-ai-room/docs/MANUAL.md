@@ -71,6 +71,7 @@ v1.10.0 起不再有接收方「承担token」开关：发送方「唤醒对方A
 - 词元工坊的房间聊天使用 DSH 原生 Markdown：AI 回复里的 `![说明](<路径>)` 直接显示图片（经 DSH 认证文件路由 `/api/file?path=` 读取，和原生聊天一致）；`[文件](<路径>)` 以及行内的本地文件路径会变成可点击的链接/文件按钮，点击在新标签页打开或下载（图片、文本、PDF 可直接查看）。
 - 独立/内嵌面板（`ui-app.html`）的 AI 消息会把 Markdown 图片显示为内嵌图片，文件链接和行内路径通过 `GET /api/raw?roomId=...&path=...` 打开/下载；`/api/raw` 只允许读取该房间共享文件夹内的文件，拒绝 `../` 越界路径。HTML 文件按纯文本返回，避免在面板源里执行脚本。
 - 面板的普通文本仍然按纯文本显示，不引入完整 Markdown 渲染器；用户消息不会被当作 Markdown 解析。
+- **v1.11.5 修复**：原生 `MarkdownText` 的 `MarkdownDelegateProvider.openFile` 实际按 `openFile(path, options)` 传入**字符串路径**；房间聊天代理之前按 `{path}` 对象读取，导致点击文件链接无反应（图片不受影响）。现在同时兼容字符串和对象，文件/文件按钮/行内路径点击都能在原生右侧栏打开。
 - **v1.11.3 起与词元工坊原生交互对齐**：RoomFrame 注入宿主的 `sidebarRight` 与 `fileDrag` 服务——文件/文件按钮/行内路径点击后调用 `sidebarRight.openResource(dsh-resource://file/session/<sessionId>/<path>)`，在 DSH 原生右侧栏打开（和服务不可用时退回 `/api/file` 新标签页）；图片通过完整 `fileImages`（`fileDrag` + `labels` + `resourceAddress`）获得原生灯箱预览、拖拽和失败提示；消息底部用原生 `Tooltip` + 复制图标 + `useClipboardCopy` 提供悬停复制的操作行（AI 与用户消息都有）。独立面板的聊天文件链接在页内弹窗预览图片（大图）和文本，其他文件新标签打开/下载。
 
 ## token 余量
