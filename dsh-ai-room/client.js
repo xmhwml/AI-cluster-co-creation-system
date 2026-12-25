@@ -334,7 +334,76 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           }, h(copied ? IconCheckOutlineRegular : IconCopyOutlineRegular))))
     }
 
-    function RoomChat({ messages, memberId, roomId = '', sessionId = '', roomFolder = '', showAuthors = false, running = false, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
+    // 原生「深度求索中」的鲸尾图标路径（与 DSH RunningWhaleTail 静态图一致）。
+    const WHALE_TAIL_PATH = 'M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742'
+
+    /** 正在生成时的思考摘要：取最近一段完整内容的行（与原生运行中思考行一致）。 */
+    function liveThinkingSummary(text) {
+      const value = String(text || '').replace(/\r/g, '')
+      if (!value) return ''
+      const paragraphs = value.split(/\n\s*\n+/).map(p => p.trim()).filter(Boolean)
+      const candidate = paragraphs.length > 1 ? paragraphs[paragraphs.length - 2] : (paragraphs[0] || '')
+      const lines = candidate.split('\n').map(l => l.trim()).filter(Boolean)
+      return (lines[0] || '').replaceAll('**', '')
+    }
+
+    function liveDuration(ms) {
+      const seconds = Math.max(1, Math.floor((Number(ms) || 0) / 1000))
+      if (seconds < 60) return seconds + ' 秒'
+      const minutes = Math.floor(seconds / 60)
+      const rest = seconds % 60
+      return minutes + ' 分' + (rest ? ' ' + rest + ' 秒' : '')
+    }
+
+    /** 生成中的原生状态：上行「正在分析请求 · 实时思考摘要」，下行鲸尾 +「深度求索中，用时 N 秒 ···」。 */
+    function LiveRunning({ live, pathImages, fileMentions, delegate }) {
+      const [open, setOpen] = React.useState(false)
+      const thinking = String(live && live.thinking ? live.thinking : '')
+      const summary = liveThinkingSummary(thinking)
+      const statusText = '深度求索中，用时 ' + liveDuration(live && live.elapsedMs) + ' ···'
+      let thinkingRow = null
+      if (DisclosureRow && IconThinkOutlineRegular) {
+        const label = '正在分析请求'
+        const summaryText = summary ? (TextShimmer ? h(TextShimmer, null, summary) : summary) : null
+        const collapsedContent = summary ? [
+          h('span', { key: 'sep', className: 'lx-think-sep', 'aria-hidden': true }),
+          h('span', { key: 'sum', className: 'lx-think-summary' },
+            h('span', { className: 'lx-think-summary-text' }, summaryText)),
+        ] : undefined
+        const bodyMarkdown = thinking && MarkdownText
+          ? h(MarkdownText, { text: thinking, labels: MARKDOWN_LABELS, variant: 'compact', streaming: true, ...(pathImages ? { pathImages, fileMentions } : {}) })
+          : (thinking ? h('div', { style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, thinking) : null)
+        const bodyInner = bodyMarkdown && delegate && MarkdownDelegateProvider ? h(MarkdownDelegateProvider, delegate, bodyMarkdown) : bodyMarkdown
+        thinkingRow = h(DisclosureRow, {
+          rowClassName: 'lx-live-row',
+          leadingClassName: 'lx-live-leading',
+          titleClassName: 'lx-live-title',
+          icon: h(IconThinkOutlineRegular, { size: 14 }),
+          title: label,
+          running: true,
+          open,
+          expandable: !!thinking,
+          expandOnRowClick: !!thinking,
+          onToggle: () => setOpen(previous => !previous),
+          ...(collapsedContent ? { collapsedContent } : {}),
+        }, bodyInner ? h('div', { className: 'lx-think-body' }, bodyInner) : null)
+      } else {
+        thinkingRow = h('div', { className: 'lx-live-fallback' },
+          h('span', { style: { flex: 'none' } }, '正在分析请求'),
+          summary ? h('span', { className: 'lx-live-fallback-summary' }, summary) : null)
+      }
+      return h('div', { className: 'lx-live' },
+        thinkingRow ? h('div', { className: 'lx-live-thinking' }, thinkingRow) : null,
+        h('div', { className: 'lx-running', 'data-chat-running': '' },
+          h('span', { className: 'lx-running-divider', 'aria-hidden': true }),
+          h('span', { className: 'lx-running-content' },
+            h('span', { className: 'lx-running-icon', 'aria-hidden': true },
+              h('svg', { width: '100%', height: '100%', viewBox: '0 0 16 16', fill: 'none' },
+                h('path', { d: WHALE_TAIL_PATH, stroke: 'currentColor', strokeWidth: 1 }))),
+            TextShimmer ? h(TextShimmer, { active: true, className: 'lx-running-text' }, statusText) : h('span', { className: 'lx-running-text' }, statusText))))
+    }
+
+    function RoomChat({ messages, memberId, roomId = '', sessionId = '', roomFolder = '', showAuthors = false, running = false, live = null, quotaOk = true, hasMore = false, onLoadMore = null, loadingMore = false, emptyTitle = '', emptyHint = '', emptyRoom = '' }) {
       const list = Array.isArray(messages) ? messages : []
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
@@ -456,10 +525,13 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           h('span', { 'aria-hidden': true, style: { width: 6, height: 6, marginTop: 9, borderRadius: '50%', background: 'currentColor', flexShrink: 0 } }),
           h('span', { style: { minWidth: 0 } }, '本机额度暂时用尽：房间消息已暂停注入 AI；恢复后在本对话发一条消息即可自动补上。')))
       }
-      if (running) {
-        rows.push(h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, minHeight: 28, color: 'var(--dsw-alias-label-deep-diving, var(--dsw-alias-label-tertiary))', fontSize: 'calc(var(--dsh-content-font-size, 14px) - 2px)', lineHeight: 'calc(22px + var(--dsh-content-font-delta, 0px))', userSelect: 'none' } },
-          StateDot ? h(StateDot, { state: 'ongoing', size: 14 }) : h('span', { className: 'lingxi-running-dot', 'aria-hidden': true }),
-          h('span', null, 'AI 正在回复…')))
+      const liveRunning = live ? live.running === true : running
+      if (liveRunning) {
+        rows.push(h(LiveRunning, {
+          key: 'live-running',
+          live: live || { running: true, thinking: '', elapsedMs: 0 },
+          pathImages: markdownPathImages, fileMentions: markdownFileMentions, delegate: markdownDelegate,
+        }))
       }
       if (list.length === 0) {
         rows.push(h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '48px 12px', textAlign: 'center', color: 'var(--dsw-alias-label-tertiary)', fontSize: 'var(--dsh-content-font-size, 14px)', lineHeight: 'calc(24px + var(--dsh-content-font-delta, 0px))' } },
@@ -676,6 +748,20 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       '.lx-msg-action { display: inline-flex; align-items: center; justify-content: center; width: calc(28px + var(--dsh-content-font-delta, 0px)); height: calc(28px + var(--dsh-content-font-delta, 0px)); padding: 6px; border: none; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; transition: background .1s ease, color .1s ease; }',
       '.lx-msg-action:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); }',
       '.lx-msg-action svg { width: 16px; height: 16px; }',
+      // 生成中的原生状态：实时思考行 + 鲸尾「深度求索中，用时 N 秒 ···」。
+      '.lx-live { display: flex; flex-direction: column; align-items: stretch; }',
+      '.lx-live-thinking { display: flex; flex-direction: column; }',
+      '.lx-live-row { overflow: hidden; }',
+      '.lx-live-leading { flex-shrink: 0; }',
+      '.lx-live-title { font-weight: 400; }',
+      '.lx-live-fallback { display: flex; align-items: center; min-height: 24px; color: var(--dsw-alias-label-tertiary); font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); }',
+      '.lx-live-fallback-summary { min-width: 0; flex: 1 1 auto; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.lx-running { position: relative; display: flex; flex-direction: column; align-items: flex-start; --dsw-alias-label-shimmer: var(--dsw-alias-label-deep-diving-shimmer); color: var(--dsw-alias-label-deep-diving); font-size: calc(var(--dsh-content-font-size, 14px) - 2px); line-height: calc(22px + var(--dsh-content-font-delta, 0px)); user-select: none; }',
+      '.lx-running-divider { position: absolute; top: -4px; left: 0; right: 0; height: 0.5px; background: color-mix(in srgb, var(--dsw-alias-border-l1) 75%, var(--dsw-alias-border-l2)); opacity: 1; pointer-events: none; }',
+      '.lx-running-content { display: inline-flex; align-items: center; min-width: 0; gap: 6px; margin-top: 4px; height: calc(28px + var(--dsh-content-font-delta, 0px)); }',
+      '.lx-running-icon { position: relative; display: inline-flex; flex: none; width: calc(14px + var(--dsh-content-font-delta, 0px)); height: calc(14px + var(--dsh-content-font-delta, 0px)); overflow: hidden; }',
+      '.lx-running-icon svg { display: block; width: 100%; height: 100%; }',
+      '.lx-running-text { min-width: 0; font-variant-numeric: tabular-nums; }',
     ].join('\n')
 
     /** 权限选择器（输入框工具行 + 面板房间详情共用）样式：走 DSH 主题 token。 */
@@ -874,6 +960,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [loadingOlder, setLoadingOlder] = React.useState(false)
       const [sessionRunning, setSessionRunning] = React.useState(false)
       const [isChatView, setIsChatView] = React.useState(true)
+      const [sessionLive, setSessionLive] = React.useState(null)
+      const [chatTick, setChatTick] = React.useState(0)
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -933,6 +1021,35 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         fetchChat()
         const timer = setInterval(fetchChat, 2500)
         return () => { cancelled = true; clearInterval(timer) }
+      }, [room && room.roomId, sessionId, chatTick])
+      // 生成中的实时思考/用时（原生「正在分析请求」+「深度求索中」）：轻量轮询，只在这个房间对话里跑。
+      React.useEffect(() => {
+        if (!room || !sessionId) { setSessionLive(null); return undefined }
+        let cancelled = false
+        let wasRunning = false
+        const fetchLive = () => {
+          api('/session-live?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId))
+            .then(v => {
+              if (cancelled) return
+              const nowRunning = v.running === true
+              if (wasRunning && !nowRunning) setChatTick(tick => tick + 1)
+              wasRunning = nowRunning
+              setSessionLive(previous => {
+                const next = {
+                  running: nowRunning,
+                  thinking: typeof v.thinking === 'string' ? v.thinking : '',
+                  startedAt: Number(v.startedAt) || 0,
+                  elapsedMs: Number(v.elapsedMs) || 0,
+                }
+                if (previous && previous.running === next.running && previous.thinking === next.thinking
+                  && previous.startedAt === next.startedAt && Math.floor(previous.elapsedMs / 1000) === Math.floor(next.elapsedMs / 1000)) return previous
+                return next
+              })
+            }).catch(() => {})
+        }
+        fetchLive()
+        const timer = setInterval(fetchLive, 500)
+        return () => { cancelled = true; clearInterval(timer) }
       }, [room && room.roomId, sessionId])
       const messages = sessionOlder.concat(sessionLatest)
       const hasMore = sessionHasMore
@@ -960,7 +1077,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             messages, memberId, sessionId,
             roomId: room.roomId, roomFolder: room.sharedFolder || '',
             showAuthors: Array.isArray(room.members) && room.members.length > 1,
-            running: sessionRunning, quotaOk: room.quotaOk !== false,
+            running: sessionRunning, live: sessionLive, quotaOk: room.quotaOk !== false,
             hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
             emptyRoom: '灵犀 ' + room.roomId + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
             emptyTitle: '这个对话还没有消息',

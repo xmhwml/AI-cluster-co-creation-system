@@ -285,6 +285,20 @@ try {
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   check('non-room session passes original conversation through', texts.join(' ').includes('原对话内容') && !texts.join(' ').includes('房间聊天'), texts.join(' ').slice(0, 120))
 
+  // 生成中：原生「正在分析请求 · 实时思考摘要」+ 鲸尾「深度求索中，用时 1 秒 ···」，不再是「AI 正在回复…」
+  beginHooks(['session-a', fakeRoom, 'm-me', fakeMessages, [], false, false, true, true, {
+    running: true,
+    thinking: 'The user greeted in Chinese. I should respond in Chinese, politely asking what I can help with.',
+    startedAt: 1797861800000,
+    elapsedMs: 1500,
+  }])
+  texts = []
+  walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
+  const liveText = texts.join(' ')
+  check('running room shows live native thinking + deep diving status',
+    liveText.includes('正在分析请求') && liveText.includes('The user greeted in Chinese') && liveText.includes('深度求索中，用时 1 秒') && !liveText.includes('AI 正在回复'),
+    liveText.slice(-500))
+
   // 房间聊天的 AI 回复：图片走 DSH 认证文件路由，本地文件链接交给 MarkdownDelegateProvider 的 openFile，行内路径变可点
   const fileRoom = {
     ...fakeRoom,

@@ -74,6 +74,8 @@ export class SessionBridge {
     this.sendRemoteFn = sendRemote || (() => {})
     /** roomId → Map<sessionId, binding>; binding = {abort, fingerprints, lastAssistantText, lastAssistantAt}. */
     this.bindings = new Map()
+    /** sessionId → live assistant presentation (streaming reasoning / answer + turn start time). */
+    this.live = new Map()
     /** Called after room session membership changes (used to scope room tools per Agent). */
     this.onSessionsChanged = null
     this.log = ctx.logger?.('ai-room') ?? { info: () => {}, warn: () => {}, error: () => {} }
@@ -180,15 +182,23 @@ export class SessionBridge {
   /** Follow one Session log and mirror local user/assistant messages into the room. */
   async followStream(room, sessionId, binding) {
     const signal = binding.abort.signal
-    const stream = this.ctx.sessionController.follow({ address: { kind: 'session', sessionId } }, signal)
+    const stream = this.ctx.sessionController.follow({ address: { kind: 'session', sessionId }, assistantStream: true }, signal)
     const senderId = this.hub.memberId
     const conv = String(sessionId).replace(/^session-/, '').slice(0, 6)
     try {
       for await (const frame of stream) {
         if (signal.aborted) return
+        if (frame?.type === 'assistant-stream') { this.acceptAssistantFrame(sessionId, frame.frame); continue }
+        if (frame?.type === 'snapshot') { this.initLiveFromSnapshot(sessionId, frame); continue }
         if (frame?.type !== 'event') continue
         const event = frame.event
         if (!event || typeof event.type !== 'string') continue
+        if (event.type === 'turn/start') { this.noteTurnStart(sessionId, event.time); continue }
+        if (event.type === 'turn/end') {
+          this.noteTurnEnd(sessionId)
+          if (quotaFailureOfEvent(event)) this.setQuota(room, false)
+          continue
+        }
         if (event.type === 'user/message') {
           const text = textOf(event.data)
           // 运行时上下文注入（system-reminder/技能表/记忆等）不入房。
@@ -234,13 +244,148 @@ export class SessionBridge {
           })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
           if (room.localQuotaOk === false) this.setQuota(room, true)
+          this.clearLiveThinking(sessionId)
         } else if (event.type === 'assistant/attempt' || event.type === 'turn/end') {
           if (quotaFailureOfEvent(event)) this.setQuota(room, false)
         }
       }
     } finally {
+      this.live.delete(String(sessionId))
       const map = this.bindings.get(room.id)
       if (map && map.get(sessionId) === binding) map.delete(sessionId)
+    }
+  }
+
+  /** Live state container for one session (process-local; never persisted). */
+  liveEntry(sessionId) {
+    const key = String(sessionId || '')
+    let entry = this.live.get(key)
+    if (!entry) {
+      entry = { running: false, startedAt: 0, thinking: '', answer: '', active: false, attemptId: '', updatedAt: 0 }
+      this.live.set(key, entry)
+    }
+    return entry
+  }
+
+  /** A Turn started: show the native running indicator; reset live reasoning for the new Turn. */
+  noteTurnStart(sessionId, time) {
+    const entry = this.liveEntry(sessionId)
+    if (!entry.running) { entry.running = true; entry.startedAt = Number(time) || Date.now() }
+    entry.active = false
+    entry.thinking = ''
+    entry.answer = ''
+    entry.updatedAt = Date.now()
+  }
+
+  noteTurnEnd(sessionId) {
+    const entry = this.live.get(String(sessionId || ''))
+    if (!entry) return
+    entry.running = false
+    entry.startedAt = 0
+    entry.active = false
+    entry.thinking = ''
+    entry.answer = ''
+    entry.lastStateAt = Date.now()
+    entry.updatedAt = Date.now()
+  }
+
+  clearLiveThinking(sessionId) {
+    const entry = this.live.get(String(sessionId || ''))
+    if (!entry) return
+    entry.active = false
+    entry.thinking = ''
+    entry.answer = ''
+    entry.updatedAt = Date.now()
+  }
+
+  /** Fold one process-local assistant-stream frame (start/chunk/end) into the live state. */
+  acceptAssistantFrame(sessionId, frame) {
+    const key = String(sessionId || '')
+    if (!key || !frame || typeof frame.type !== 'string') return
+    const entry = this.liveEntry(key)
+    if (frame.type === 'start') {
+      if (!entry.running) { entry.running = true; entry.startedAt = Date.now() }
+      entry.active = true
+      entry.attemptId = String(frame.attemptId || '')
+      entry.thinking = ''
+      entry.answer = ''
+      entry.updatedAt = Date.now()
+      return
+    }
+    if (frame.type === 'chunk') {
+      const chunk = frame.chunk || {}
+      if (chunk.type === 'reasoning-delta' && typeof chunk.text === 'string') {
+        entry.thinking = (entry.thinking + chunk.text).slice(-20000)
+        entry.updatedAt = Date.now()
+      } else if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+        entry.answer = (entry.answer + chunk.text).slice(-20000)
+        entry.updatedAt = Date.now()
+      }
+      return
+    }
+    if (frame.type === 'end') {
+      const outcome = frame.outcome || {}
+      entry.active = false
+      entry.updatedAt = Date.now()
+      // 最终消息/失败尝试已落盘（或放弃）：清掉实时思考；running 保持到 turn/end（工具调用期间仍显示状态）。
+      if (outcome.kind === 'abandoned') { entry.thinking = ''; entry.answer = '' }
+      else if (outcome.kind === 'committed' && (outcome.eventType === 'assistant/message' || outcome.eventType === 'assistant/attempt')) { entry.thinking = ''; entry.answer = '' }
+    }
+  }
+
+  /** Initialize live state from the follow opening snapshot (may already be mid-turn / mid-stream). */
+  initLiveFromSnapshot(sessionId, frame) {
+    const records = Array.isArray(frame?.records) ? frame.records : []
+    let running = false
+    let startedAt = 0
+    for (const record of records) {
+      const event = record && record.event ? record.event : record
+      if (!event || typeof event.type !== 'string') continue
+      if (event.type === 'turn/start') { running = true; startedAt = Number(event.time) || Date.now() }
+      else if (event.type === 'turn/end') { running = false }
+    }
+    const attempt = frame?.assistantStream?.activeAttempt
+    if (attempt) running = true
+    if (running) this.noteTurnStart(sessionId, startedAt || Date.now())
+    else this.noteTurnEnd(sessionId)
+    if (attempt) {
+      const entry = this.liveEntry(sessionId)
+      entry.active = true
+      entry.attemptId = String(attempt.attemptId || '')
+      entry.updatedAt = Date.now()
+    }
+  }
+
+  /** Lightweight live status poll for RoomFrame's native running rows. */
+  async readSessionLive(room, sessionId) {
+    const target = sessionId || room?.sessionId
+    if (!target) throw new Error('缺少 sessionId')
+    let entry = this.live.get(String(target))
+    // 没有实时帧时用会话运行状态兜底（最多每 1.2 秒问一次）；已经有实时帧时以 follow 帧为准。
+    if (!entry || (!entry.running && Date.now() - (entry.lastStateAt || 0) > 1200)) {
+      let probed
+      try {
+        const state = await this.ctx.sessionController.state({ sessionId: target }, AbortSignal.timeout(3000))
+        if (typeof state?.running === 'boolean') probed = state.running
+      } catch { /* best effort */ }
+      entry = this.liveEntry(target)
+      entry.lastStateAt = Date.now()
+      if (probed === true && !entry.running) {
+        entry.running = true
+        if (!entry.startedAt) entry.startedAt = Date.now()
+      }
+    }
+    const running = entry ? entry.running === true : false
+    const now = Date.now()
+    const active = running === true && entry
+    return {
+      running: running === true,
+      thinking: active ? (entry.thinking || '') : '',
+      answer: active ? (entry.answer || '') : '',
+      startedAt: active && entry.startedAt ? entry.startedAt : 0,
+      elapsedMs: active && entry.startedAt ? Math.max(0, now - entry.startedAt) : 0,
+      active: active ? entry.active === true : false,
+      updatedAt: entry ? entry.updatedAt : 0,
     }
   }
 

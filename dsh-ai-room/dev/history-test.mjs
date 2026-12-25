@@ -86,6 +86,40 @@ check('readSessionChat returns the AI thinking separately from its answer', chat
 check('readSessionChat marks handover prompt as a note', chat.messages.some(m => m.from?.kind === 'system' && m.text.includes('交接单')), JSON.stringify(chat.messages))
 check('readSessionChat flags hasMore and returns oldestSeq', chat.hasMore === true && chat.oldestSeq === 1, JSON.stringify({ hasMore: chat.hasMore, oldestSeq: chat.oldestSeq }))
 
+// 7) 生成中的实时思考（assistant-stream → readSessionLive）
+bridge.noteTurnStart('sess-live', Date.now() - 2500)
+bridge.acceptAssistantFrame('sess-live', { type: 'start', attemptId: 'a1', revision: 1, turn: 1, step: 1 })
+bridge.acceptAssistantFrame('sess-live', { type: 'chunk', attemptId: 'a1', revision: 1, index: 0, time: Date.now(), chunk: { type: 'reasoning-delta', index: 0, text: 'The user greeted in Chinese. ' } })
+bridge.acceptAssistantFrame('sess-live', { type: 'chunk', attemptId: 'a1', revision: 1, index: 1, time: Date.now(), chunk: { type: 'reasoning-delta', index: 1, text: 'I should respond politely.' } })
+let live = await bridge.readSessionLive(room, 'sess-live')
+check('live turn thinking reaches readSessionLive', live.running === true && live.thinking.includes('The user greeted in Chinese') && live.startedAt > 0 && live.elapsedMs >= 2400, JSON.stringify(live))
+bridge.acceptAssistantFrame('sess-live', { type: 'end', attemptId: 'a1', revision: 1, index: 2, outcome: { kind: 'committed', eventType: 'assistant/message', seq: 10 } })
+live = await bridge.readSessionLive(room, 'sess-live')
+check('committed assistant stream clears live thinking while turn still running', live.running === true && live.thinking === '', JSON.stringify(live))
+bridge.noteTurnEnd('sess-live')
+live = await bridge.readSessionLive(room, 'sess-live')
+check('turn end stops live running status', live.running === false && live.elapsedMs === 0 && live.thinking === '', JSON.stringify(live))
+
+// 8) follow stream 请求 assistantStream:true 并把实时帧折进 live 状态
+const followRequests = []
+const originalFollow = ctx.sessionController.follow
+ctx.sessionController.follow = (req, signal) => {
+  followRequests.push(req)
+  return (async function* () {
+    yield { type: 'assistant-stream', frame: { type: 'start', attemptId: 'a2', revision: 1, turn: 1, step: 1 } }
+    yield { type: 'assistant-stream', frame: { type: 'chunk', attemptId: 'a2', revision: 1, index: 0, time: Date.now(), chunk: { type: 'reasoning-delta', index: 0, text: 'followed live thinking' } } }
+    while (!signal.aborted) await new Promise(r => setTimeout(r, 20))
+  })()
+}
+const liveBinding = { abort: new AbortController(), fingerprints: new Set(), aiFingerprints: new Set(), lastAssistantText: '', lastAssistantAt: 0, suppressReplies: 0, suppressUntil: 0 }
+const followPromise = bridge.followStream(room, 'sess-follow', liveBinding)
+await new Promise(r => setTimeout(r, 80))
+const followed = await bridge.readSessionLive(room, 'sess-follow')
+liveBinding.abort.abort()
+await followPromise.catch(() => {})
+ctx.sessionController.follow = originalFollow
+check('follow requests assistantStream and folds live frames', followRequests[0]?.assistantStream === true && followed.running === true && followed.thinking.includes('followed live thinking'), JSON.stringify({ req: followRequests[0], followed }))
+
 bridge.dispose()
 console.log(`RESULT: ${ok}/${total}`)
 process.exit(ok === total ? 0 : 1)

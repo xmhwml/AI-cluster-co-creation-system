@@ -137,6 +137,7 @@ export async function apply(ctx, rawConfig) {
     return room
   }
   const readSessionChat = (room, sessionId, options) => bridge.readSessionChat(room, sessionId, options)
+  const readSessionLive = (room, sessionId) => bridge.readSessionLive(room, sessionId)
   /** 在房间工作区里新建一个对话，并设为接收房间消息的主对话。 */
   const createRoomSession = async room => {
     await ensureWorkspace(room)
@@ -246,6 +247,7 @@ export async function apply(ctx, rawConfig) {
     },
     readMessages: (room, max, before) => hub.readChats(room, max, before),
     readSessionChat,
+    readSessionLive,
     createRoomSession,
     setPrimarySession,
     deleteSession: deleteRoomSession,

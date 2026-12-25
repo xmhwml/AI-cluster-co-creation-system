@@ -20,6 +20,7 @@ const actions = {
   bindSession: async (r, sid) => { calls.push(['bindSession', sid]); return r },
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
   readSessionChat: async (r, sid, opts) => { calls.push(['readSessionChat', sid, opts]); return { messages: [{ seq: 7, ts: 2, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'hello' }], hasMore: false, oldestSeq: 7, running: true } },
+  readSessionLive: async (r, sid) => { calls.push(['readSessionLive', sid]); return { running: true, thinking: 'The user greeted in Chinese', answer: '', startedAt: 1000, elapsedMs: 1500, active: true, updatedAt: 2000 } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
   deleteSession: async (r, sid) => { calls.push(['deleteSession', sid]); return r },
   approveMember: (r, mid) => { calls.push(['approveMember', mid]); return r },
@@ -94,8 +95,12 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
   check('GET messages returns room chat list', r.status === 200 && r.json.ok && r.json.messages.length === 1 && lastCall()[0] === 'readMessages', JSON.stringify(r.json))
   r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4&sessionId=session-1&max=50&beforeSeq=10')
   check('GET session-chat returns only that conversation messages', r.status === 200 && r.json.ok && r.json.messages.length === 1 && r.json.messages[0].text === 'hello' && r.json.running === true && lastCall()[0] === 'readSessionChat' && lastCall()[1] === 'session-1' && lastCall()[2].max === 50 && lastCall()[2].beforeSeq === 10, JSON.stringify(r.json))
-  r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4')
-  check('GET session-chat missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
+    r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4')
+    check('GET session-chat missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
+    r = await call('GET', '/ai-room-ui/session-live?roomId=KXANSWSAQ4&sessionId=session-1')
+    check('GET session-live returns live reasoning + running state', r.status === 200 && r.json.ok === true && r.json.running === true && r.json.thinking === 'The user greeted in Chinese' && r.json.elapsedMs === 1500 && lastCall()[0] === 'readSessionLive' && lastCall()[1] === 'session-1', JSON.stringify(r.json))
+    r = await call('GET', '/ai-room-ui/session-live?roomId=KXANSWSAQ4')
+    check('GET session-live missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
 
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456' })
 check('POST create passes roomId+password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456', JSON.stringify(lastCall()))

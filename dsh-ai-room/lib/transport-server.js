@@ -120,6 +120,14 @@ export class RouteServer {
       const result = await this.actions.readSessionChat(room, sessionId, { max, beforeSeq })
       return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq, running: result.running === true })
     }
+    if (req.method === 'GET' && route === '/ai-room-ui/session-live') {
+      const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+      if (!room) return respondJson(res, 404, { error: 'room not found' })
+      const sessionId = String(url.searchParams.get('sessionId') || '')
+      if (!sessionId) return respondJson(res, 400, { error: 'sessionId required' })
+      const result = await this.actions.readSessionLive(room, sessionId)
+      return respondJson(res, 200, { ok: true, ...result })
+    }
     const body = await this.json(req, res); if (!body) return
     try {
       if (req.method === 'POST' && route === '/ai-room-ui/create') {

@@ -167,6 +167,11 @@ node "D:\插件\dsh-ai-room\standalone\bridge.mjs" --room <房号> --password <�
 
 **AI 思考过程（v1.11.0 起；v1.11.2 起与词元工坊原生样式一致）**：房间聊天的 AI 回复会从 DSH 会话事件的 `reasoning` 内容块里提取思考文本，单独放在消息的 `thinking` 字段（不混进正文）。词元工坊的 RoomFrame 用 DSH 原生组件 `DisclosureRow` + `IconThinkOutlineRegular` + `TextShimmer` 渲染：折叠时是一行过程行（思考图标 +「思考过程」+ 分隔点 + 首行摘要，悬停出箭头），展开后用原生 compact Markdown 缩进显示完整思考；独立/内嵌面板用同样的 think-outline 图标、过程行布局与首行摘要，展开正文缩进、无卡片底色。本地 AI 回复随房间广播同步 `thinking`，其他成员的面板聊天也能展开查看；`room-log.jsonl` 会保存该字段，`transcript.md` 不写思考。思考只用于显示与同步，不会注入对方 AI 的提示词，不额外消耗 token；升级前的旧消息没有该字段。
 
+**生成中的原生「深度思考」状态（v1.11.4 起）**：`SessionBridge.followStream` 跟随会话时请求 `assistantStream: true`，把 DSH 的实时 `assistant-stream` 帧（`reasoning-delta` / `text-delta`）折进内存 live 状态（不落盘、不广播），并通过 `GET /ai-room-ui/session-live?roomId=&sessionId=` 给 RoomFrame 每 500ms 轮询。生成中显示和原生一样的：
+- 上行过程行「正在分析请求」+ 分隔点 + 实时思考摘要（取最近完成段落的首行，边生成边更新，点开可看当前完整思考，compact Markdown）；
+- 下行鲸尾图标 +「深度求索中，用时 N 秒 ···」（和原生 `RunningStatus` 布局/字号/蓝色 shimmer 一致，时间从 `turn/start` 起算）。
+AI 回复完成（`assistant/message`）后实时思考清空，回到可展开的最终「思考过程」行；`turn/end` 后隐藏运行状态。如果只靠会话运行状态（实时帧还未到）也能显示「深度求索中」，并在 live 状态从运行变为停止时立即刷新一次会话消息，避免等待下一次 2.5s 轮询。
+
 ### 命令行 CLI（可选）
 
 ```bash
