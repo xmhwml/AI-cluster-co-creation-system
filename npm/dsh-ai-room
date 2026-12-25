@@ -1,7 +1,7 @@
 {
   "name": "dsh-ai-room",
   "dist-tags": {
-    "latest": "1.11.4"
+    "latest": "1.11.5"
   },
   "versions": {
     "1.2.11": {
@@ -1612,11 +1612,71 @@
         "integrity": "sha512-mtRhhIuxKRqBaT9vB2z+l5owmLtluNqup24WmsYWN5t6/gO547xVTOiEIH/7dKuaCYLIRBajir8ELEHyp1Yzog==",
         "shasum": "665a0632478e784712a02c3a09c53feac3135826"
       }
+    },
+    "1.11.5": {
+      "name": "dsh-ai-room",
+      "version": "1.11.5",
+      "description": "灵犀（Lingxi）：多台电脑共用一个对话——10 位强房号 + 强密码 + 房主审批，房间=工作区可开多个独立对话，每个对话只保留自己的记录（需要延续时直接让 AI 读写共享文件夹里的交接单文件），房间消息与文件双向同步，支持跨网中继、对等文件读取与任意 AI 的 MCP 接入。",
+      "license": "MIT",
+      "homepage": "https://github.com/xmhwml/AI-cluster-co-creation-system/tree/main/dsh-ai-room#readme",
+      "repository": {
+        "type": "git",
+        "url": "https://github.com/xmhwml/AI-cluster-co-creation-system.git",
+        "directory": "dsh-ai-room"
+      },
+      "engines": {
+        "dsh": "^0.3.0-rc.3"
+      },
+      "dsh": {
+        "bundle": {
+          "patch": "./cordis.patch.yml"
+        },
+        "client": {
+          "platform": "web",
+          "immediately": true,
+          "inject": [
+            "@deepseek-ai/dsh-client-ui-sidebar",
+            "@deepseek-ai/dsh-client-ui-workspace",
+            "@deepseek-ai/dsh-client-ui-conversation"
+          ],
+          "external": [
+            "@deepseek-ai/dsh-client-ui-primitives/client"
+          ]
+        }
+      },
+      "exports": {
+        ".": "./index.js",
+        "./client": "./client.js",
+        "./locale/*.json": "./locale/*.json",
+        "./icon": "./icon.svg",
+        "./package.json": "./package.json",
+        "./standalone/*": "./standalone/*"
+      },
+      "bin": {
+        "ai-room-mcp": "./standalone/mcp-server.mjs"
+      },
+      "files": [
+        "index.js",
+        "client.js",
+        "lib",
+        "standalone",
+        "cordis.patch.yml",
+        "locale/*.json",
+        "docs",
+        "icon.svg",
+        "README.md"
+      ],
+      "dependencies": {},
+      "dist": {
+        "tarball": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.5/releases/dsh-ai-room-1.11.5.tgz",
+        "integrity": "sha512-b6mP9qBckJ8DVtfFJwC7d4t87u5KRodEw6SRxiBRmspYtnQgcOm/DIborKr7wvwtzDnO1mpCsJcg2dSlkE4E6g==",
+        "shasum": "b2a1955b04df2d9f0545a60ef1a1493d9c9955da"
+      }
     }
   },
   "time": {
     "1.2.11": "2026-12-22T04:30:27.000Z",
-    "modified": "2026-12-25T02:15:36.000Z",
+    "modified": "2026-12-25T02:26:29.000Z",
     "created": "2026-12-22T04:15:46.000Z",
     "1.2.12": "2026-12-22T06:06:44.000Z",
     "1.2.13": "2026-12-22T06:45:30.000Z",
@@ -1643,6 +1703,7 @@
     "1.11.1": "2026-12-23T14:24:21.000Z",
     "1.11.2": "2026-12-23T14:40:30.000Z",
     "1.11.3": "2026-12-23T15:08:08.000Z",
-    "1.11.4": "2026-12-25T02:15:36.000Z"
+    "1.11.4": "2026-12-25T02:15:36.000Z",
+    "1.11.5": "2026-12-25T02:26:29.000Z"
   }
 }
