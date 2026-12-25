@@ -49,7 +49,8 @@ html[data-theme="light"] .hero { background:linear-gradient(140deg,#ffffff,#eef0
 .rooms { display:flex; flex-direction:column; gap:8px; }
 .room-card { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:11px; padding:10px 13px; cursor:pointer; }
 .room-card:hover { border-color:#4f4a9d; }
-.room-id { font-size:13.5px; font-weight:600; }
+  .room-name { font-size:13.5px; font-weight:600; }
+  .room-id { font-size:11.5px; color:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .room-folder { color:var(--muted); font-size:11px; margin-top:4px; word-break:break-all; }
 .room-tags { display:flex; gap:5px; margin-top:6px; flex-wrap:wrap; }
 .tag { display:inline-block; background:var(--card2); border:1px solid var(--line); color:var(--muted); border-radius:20px; padding:1px 8px; font-size:10.5px; }
@@ -162,13 +163,14 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     <section class="actions">
       <div class="card">
         <div class="action-title">加入房间</div>
-        <div class="action-desc">输入房主分享的房间号和密码（需房主同意）</div>
+        <div class="action-desc">输入房主分享的房号 + 密码（需房主同意；房间名会自动同步）</div>
         <div class="row"><input id="joinRoomId" placeholder="房号（10 位）" maxlength="12" autocomplete="off"><input id="joinPassword" type="password" placeholder="密码（无则留空）"><button class="btn primary" data-action="join">申请加入</button></div>
       </div>
       <div class="card">
         <div class="action-title">创建房间</div>
-        <div class="action-desc">作为房主开新房间（密码可选，至少 8 位含字母数字）</div>
-        <div class="row"><input id="newPassword" type="password" placeholder="房间密码（可选）"><button class="btn primary" data-action="create">创建房间</button></div>
+        <div class="action-desc">作为房主开新房间；房号随机生成，房间名可自己起（可留空自动命名）</div>
+        <div class="row"><input id="newRoomName" placeholder="房间名（可留空，自动命名）" maxlength="60" autocomplete="off"></div>
+        <div class="row"><input id="newPassword" type="password" placeholder="房间密码（可选，≥8 位含字母数字）"><button class="btn primary" data-action="create">创建房间</button></div>
       </div>
     </section>
     <div class="section-head"><h2>我的房间 <span class="badge" id="roomCount">0</span></h2><span class="muted">点击房间查看聊天和共享文件夹</span></div>
@@ -179,7 +181,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   <div id="roomView" class="hidden">
     <div class="room-head">
       <button class="btn small ghost" data-action="back">‹ 返回</button>
-      <div><div class="room-title">房间 <span id="dRoomId"></span></div><div id="dStatus" class="muted" style="margin-top:2px"></div></div>
+      <div><div class="room-title"><span id="dRoomName"></span> <button class="btn small ghost" data-action="rename-room">改名</button></div><div class="muted" style="margin-top:2px">房号 <span id="dRoomId"></span> · <span id="dStatus"></span></div></div>
       <span style="flex:1"></span>
       <button class="btn small danger" data-action="leave">退出房间</button>
     </div>
@@ -589,11 +591,12 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       if (r.pending && r.pending.length) tags.push('<span class="tag warn">待审批 ' + r.pending.length + '</span>');
       tags.push('<span class="tag">成员 ' + ((r.members || []).length) + '</span>');
       tags.push('<span class="tag">' + (r.relay ? '公网中继' : '中继连接中') + '</span>');
-      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-id">房间 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div><div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
+      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-name">' + esc(r.name || '未命名房间') + '</div><div class="room-id">房号 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div><div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
     }).join('');
   }
   function renderDetailMeta() {
     var room = roomOf(detailId); if (!room) return;
+    $('#dRoomName').textContent = room.name || '未命名房间';
     $('#dRoomId').textContent = room.roomId;
     var st = [];
     st.push(room.isOwner ? '房主' : (room.kicked ? '已被移出' : (room.approved ? '已加入' : '等待房主同意')));
@@ -688,9 +691,19 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     if (action === 'join') {
       var roomId = ($('#joinRoomId').value || '').trim().toUpperCase();
       if (!roomId) { toast('请填写房号'); return; }
-      p = dataAction('join', { roomId: roomId, password: $('#joinPassword').value || '', name: state.memberName || '' }).then(function () { $('#joinRoomId').value = ''; $('#joinPassword').value = ''; toast('已发送加入申请，等待房主同意'); return refreshState(); });
+      p = dataAction('join', { roomId: roomId, password: $('#joinPassword').value || '' }).then(function () { $('#joinRoomId').value = ''; $('#joinPassword').value = ''; toast('已发送加入申请，等待房主同意'); return refreshState(); });
     } else if (action === 'create') {
-      p = dataAction('create', { password: $('#newPassword').value || '' }).then(function (d) { $('#newPassword').value = ''; toast('房间已创建：' + (d && d.roomId ? d.roomId : '')); return refreshState().then(function () { if (d && d.roomId) openRoom(d.roomId); }); });
+      var newName = ($('#newRoomName').value || '').trim();
+      p = dataAction('create', { name: newName, password: $('#newPassword').value || '' }).then(function (d) {
+        $('#newRoomName').value = ''; $('#newPassword').value = '';
+        toast('房间「' + ((d && d.name) || newName || '未命名房间') + '」已创建（房号 ' + ((d && d.roomId) || '') + '）');
+        return refreshState().then(function () { if (d && d.roomId) openRoom(d.roomId); });
+      });
+    } else if (action === 'rename-room') {
+      var currentRoom = roomOf(detailId) || {};
+      var nextName = window.prompt('房间名（只影响本机显示和共享给成员，房号不变）', currentRoom.name || '');
+      if (!nextName || !nextName.trim() || nextName.trim() === currentRoom.name) return;
+      p = dataAction('rename', { roomId: detailId, name: nextName.trim() }).then(function () { toast('房间名已修改，房号不变'); return refreshState(); });
     } else if (action === 'edit-name') {
       var name = window.prompt('本机昵称（1-24 个字符）', state.memberName || '');
       if (!name) return;

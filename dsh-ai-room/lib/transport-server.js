@@ -146,6 +146,12 @@ export class RouteServer {
         const name = await this.actions.setName(String(body.name || ''))
         return respondJson(res, 200, { ok: true, name })
       }
+      if (req.method === 'POST' && route === '/ai-room-ui/rename') {
+        const room = this.hub.getRoom(String(body.roomId || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const updated = await this.actions.renameRoom(room, String(body.name ?? ''))
+        return respondJson(res, 200, { ok: true, room: this.hub.roomView(updated) })
+      }
       if (req.method === 'POST' && route === '/ai-room-ui/toggle') {
         const room = this.hub.getRoom(String(body.roomId || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })

@@ -5,7 +5,7 @@ const { RouteServer } = await import(pathToFileURL('D:/插件/dsh-ai-room/lib/tr
 
 const calls = []
 const room = {
-  id: 'KXANSWSAQ4', key: 'khex', folder: 'C:/fake-room', password: 'pw', name: '',
+  id: 'KXANSWSAQ4', key: 'khex', folder: 'C:/fake-room', password: 'pw', name: '机械臂',
   members: new Map([
     ['m-me', { id: 'm-me', name: '我', kind: 'owner', side: 'local' }],
     ['m-peer', { id: 'm-peer', name: 'Peer', kind: 'owner', side: 'remote' }],
@@ -27,6 +27,7 @@ const actions = {
   rejectMember: (r, mid) => { calls.push(['rejectMember', mid]); return r },
   kickMember: (r, mid) => { calls.push(['kickMember', mid]); return r },
   setName: (name) => { calls.push(['setName', name]); return '测试昵称' },
+  renameRoom: async (r, name) => { calls.push(['renameRoom', name]); r.name = name; return r },
   importSession: async (r, src, tgt) => { calls.push(['importSession', src, tgt]); return { imported: 3, targetSessionId: tgt || r.id, room: r } },
   readMessages: (r, max) => { calls.push(['readMessages', max]); return [{ seq: 1, ts: 1, from: { id: 'm-peer', name: 'P', kind: 'user' }, text: 'hi' }] },
 }
@@ -35,7 +36,7 @@ const hub = {
   listRooms: () => [room],
   getRoom: (id) => (id === room.id ? room : undefined),
   roomOfSession: (sid) => (sid === 'session-1' ? room : undefined),
-  roomView: (r) => ({ roomId: r.id, hasPassword: true, password: 'pw', members: [] }),
+  roomView: (r) => ({ roomId: r.id, name: r.name, hasPassword: true, password: 'pw', members: [] }),
 }
 const ctx = {
   logger: () => ({ info() {}, warn() {}, error() {} }),
@@ -81,10 +82,10 @@ const lastCall = () => calls[calls.length - 1] || []
 
 let r
 r = await call('GET', '/ai-room-ui/state')
-check('GET state lists rooms + memberId + myName', r.status === 200 && r.json.ok && r.json.rooms.length === 1 && r.json.rooms[0].roomId === 'KXANSWSAQ4' && r.json.memberId === 'm-me' && r.json.myName === 'TESTBOX', JSON.stringify(r.json))
+check('GET state lists rooms with distinct room name + room id', r.status === 200 && r.json.ok && r.json.rooms.length === 1 && r.json.rooms[0].roomId === 'KXANSWSAQ4' && r.json.rooms[0].name === '机械臂' && r.json.memberId === 'm-me' && r.json.myName === 'TESTBOX', JSON.stringify(r.json))
 
 r = await call('GET', '/ai-room-ui/session-room?sessionId=session-1')
-check('GET session-room returns room permissions for a room session', r.status === 200 && r.json.ok && r.json.room && r.json.room.roomId === 'KXANSWSAQ4' && r.json.room.myMemberId === 'm-me' && r.json.room.toggles.wake === 'all' && r.json.room.toggles.readScope === 'computer' && r.json.room.members.length === 2, JSON.stringify(r.json))
+check('GET session-room returns room permissions and room name for a room session', r.status === 200 && r.json.ok && r.json.room && r.json.room.roomId === 'KXANSWSAQ4' && r.json.room.name === '机械臂' && r.json.room.myMemberId === 'm-me' && r.json.room.toggles.wake === 'all' && r.json.room.toggles.readScope === 'computer' && r.json.room.members.length === 2, JSON.stringify(r.json))
 r = await call('GET', '/ai-room-ui/session-room?sessionId=session-other')
 check('GET session-room returns null outside rooms', r.status === 200 && r.json.ok && r.json.room === null, JSON.stringify(r.json))
 
@@ -102,8 +103,8 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
     r = await call('GET', '/ai-room-ui/session-live?roomId=KXANSWSAQ4')
     check('GET session-live missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
 
-r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456' })
-check('POST create passes roomId+password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456', JSON.stringify(lastCall()))
+r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456', name: '绘画' })
+check('POST create passes room name + random room id + password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456' && lastCall()[1].name === '绘画', JSON.stringify(lastCall()))
 
 r = await call('POST', '/ai-room-ui/join', { roomId: 'ABC234', password: 'Pw123456' })
 check('POST join calls joinRoom', r.status === 200 && r.json.ok && lastCall()[0] === 'joinRoom' && lastCall()[1].roomId === 'ABC234', JSON.stringify(lastCall()))
@@ -113,6 +114,12 @@ check('POST leave calls leaveRoom', r.status === 200 && r.json.ok === true && la
 
 r = await call('POST', '/ai-room-ui/name', { name: '  测试昵称  ' })
 check('POST name calls setName trimmed', r.status === 200 && r.json.ok && r.json.name === '测试昵称' && lastCall()[0] === 'setName' && lastCall()[1] === '  测试昵称  ', JSON.stringify(lastCall()))
+
+r = await call('POST', '/ai-room-ui/rename', { roomId: 'KXANSWSAQ4', name: '机械臂 2' })
+check('POST rename calls renameRoom and returns updated room name', r.status === 200 && r.json.ok && lastCall()[0] === 'renameRoom' && lastCall()[1] === '机械臂 2' && r.json.room.name === '机械臂 2' && r.json.room.roomId === 'KXANSWSAQ4', JSON.stringify({ call: lastCall(), json: r.json }))
+
+r = await call('POST', '/ai-room-ui/rename', { roomId: 'nope', name: 'x' })
+check('POST rename unknown room is 404', r.status === 404, JSON.stringify(r))
 
 r = await call('POST', '/ai-room-ui/toggle', { roomId: 'KXANSWSAQ4', key: 'wake', value: 'members:m-peer,m-peer2' })
 check('POST toggle passes selector value through', r.status === 200 && r.json.ok && lastCall()[0] === 'setToggle' && lastCall()[1] === 'wake' && lastCall()[2] === 'members:m-peer,m-peer2', JSON.stringify(lastCall()))

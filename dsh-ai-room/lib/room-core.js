@@ -10,6 +10,39 @@ import { dedupeRepeatedText, localMemberId, readJson, safeRel, sha1, strongRoomI
 
 const RING_LIMIT = 500
 const REGISTRY_FILE = 'rooms.json'
+/** 房间名最多多少字符（按 Unicode 字符计，中文算 1 个）。 */
+export const ROOM_NAME_MAX = 60
+
+/** 把房间名规整成单行展示文本：压缩空白、去首尾、截到上限。 */
+export function cleanRoomName(value) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim()
+  return [...text].slice(0, ROOM_NAME_MAX).join('')
+}
+
+/** 校验用户主动填写的房间名：必填，且不超过上限。 */
+export function validateRoomName(value) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) throw new Error('房间名不能为空')
+  if ([...text].length > ROOM_NAME_MAX) throw new Error(`房间名最多 ${ROOM_NAME_MAX} 个字符`)
+  return text
+}
+
+/** 旧版把房号直接当房间展示名的占位标题（灵犀 <房号>、房间 <房号> 等）。 */
+export function isPlaceholderRoomTitle(title, roomId) {
+  const t = cleanRoomName(title)
+  return !t || t === `灵犀 ${roomId}` || t === `房间 ${roomId}` || t === `room-${roomId}`
+}
+
+/** 给还没命名的房间生成一个不重复的可读默认名：灵犀房间、灵犀房间 2、灵犀房间 3… */
+export function nextDefaultRoomName(rooms = []) {
+  const used = new Set((rooms || []).map(room => cleanRoomName(room?.name)).filter(Boolean))
+  if (!used.has('灵犀房间')) return '灵犀房间'
+  for (let n = 2; n < 10000; n += 1) {
+    const candidate = `灵犀房间 ${n}`
+    if (!used.has(candidate)) return candidate
+  }
+  return `灵犀房间 ${Date.now()}`
+}
 
 /** One joined room: local session binding, members, replicated log, folder. */
 export class Room {
@@ -19,6 +52,9 @@ export class Room {
     this.folder = folder
     this.name = meta.name || ''
     this.createdAt = meta.createdAt || Date.now()
+    /** 房间名最近一次变更时间：多端改名时以最新一次为准，避免周期状态互相覆盖。 */
+    // 旧数据没有该字段按 0 处理：等房主/改名方的状态广播再把名字同步过来（避免用加入时间压过房主更早起的名字）。
+    this.nameUpdatedAt = meta.nameUpdatedAt === undefined ? 0 : (Number(meta.nameUpdatedAt) || 0)
     this.sessionId = meta.sessionId || null
     /** V2: join password (local only) and derived 32-byte key for relay encryption. */
     this.password = meta.password || ''
@@ -56,6 +92,7 @@ export class Room {
   toMeta() {
     return {
       id: this.id, key: this.key, folder: this.folder, name: this.name, createdAt: this.createdAt,
+      nameUpdatedAt: this.nameUpdatedAt,
       sessionId: this.sessionId, seq: this.seq, peers: this.peers, password: this.password, v2: this.v2,
       localToggles: this.localToggles, workspaceId: this.workspaceId,
       ownerId: this.ownerId, approvedMembers: [...this.approvedMembers], approved: this.approved, kicked: this.kicked,
@@ -145,6 +182,24 @@ export class RoomHub {
     writeJson(nodePath.join(this.root, REGISTRY_FILE), out)
   }
 
+  /** 给旧数据里还没有可读名字（空名或仍是旧占位名）的房间补上默认名；只在独立运行时/兜底用，DSH 侧优先采用工作区标题。 */
+  ensureRoomNames() {
+    let changed = false
+    for (const room of this.rooms.values()) {
+      const clean = cleanRoomName(room.name)
+      if (!clean || isPlaceholderRoomTitle(clean, room.id)) {
+        const next = nextDefaultRoomName([...this.rooms.values()].filter(item => item !== room))
+        if (room.name !== next) { room.name = next; room.nameUpdatedAt = Date.now(); changed = true }
+      } else if (clean !== room.name) {
+        room.name = clean
+        room.nameUpdatedAt = Date.now()
+        changed = true
+      }
+    }
+    if (changed) this.save()
+    return changed
+  }
+
   /** 设置本机昵称：持久化到 member.json，并更新所有房间里的本机成员名字。 */
   setName(name) {
     const clean = String(name || '').trim().slice(0, 24)
@@ -198,7 +253,8 @@ export class RoomHub {
     nodeFs.mkdirSync(folder, { recursive: true })
     const v2 = !forceV1Key
     const key = v2 ? deriveRoomKey(id, password).toString('hex') : 'ark-' + uid()
-    const room = new Room(id, key, folder, { name, createdAt: Date.now(), password, v2, ownerId: this.memberId, approvedMembers: [this.memberId], approved: true })
+    const roomName = cleanRoomName(name) || nextDefaultRoomName(this.listRooms())
+    const room = new Room(id, key, folder, { name: roomName, createdAt: Date.now(), nameUpdatedAt: Date.now(), password, v2, ownerId: this.memberId, approvedMembers: [this.memberId], approved: true })
     room.members.set(this.memberId, { id: this.memberId, name: this.memberName, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
     openLogFiles(room)
     this.rooms.set(id, room)
@@ -220,7 +276,10 @@ export class RoomHub {
     const folder = nodePath.join(this.root, `room-${id}`)
     nodeFs.mkdirSync(folder, { recursive: true })
     const v2 = Boolean(password) || key.length === 64
-    const room = new Room(id, key, folder, { name, createdAt: Date.now(), password: password || '', v2, ownerId: null, approvedMembers: [], approved: false })
+      const explicitName = cleanRoomName(name)
+      const roomName = explicitName || nextDefaultRoomName(this.listRooms())
+      // 加入时没填本机房间名：时间戳保持 0，等房主的状态广播把真正的房间名同步过来。
+      const room = new Room(id, key, folder, { name: roomName, createdAt: Date.now(), nameUpdatedAt: explicitName ? Date.now() : 0, password: password || '', v2, ownerId: null, approvedMembers: [], approved: false })
     if (origin) room.peers.push({ origin, roomId: id, key })
     room.members.set(this.memberId, { id: this.memberId, name: this.memberName, machine: this.machine, kind: 'owner', side: 'local', lastSeen: Date.now() })
     openLogFiles(room)

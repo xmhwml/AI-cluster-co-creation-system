@@ -33,8 +33,9 @@ const runtime = createRuntime({
 sampler = createSamplingBridge({ runtime, write: message => write(message), enabled: process.env.AI_ROOM_SAMPLING !== '0' })
 
 const toolDefs = [
-  { name: 'room_create', description: '创建灵犀房间（随机房号，可设强密码），与房间内其他电脑/其他 AI 共用对话与文件', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '可留空自动生成' }, password: { type: 'string' }, name: { type: 'string' } } } },
-  { name: 'room_join', description: '用房号+可选密码申请加入一个灵犀房间（跨网络，经加密中继；需房主同意）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, password: { type: 'string' }, name: { type: 'string', description: '本端显示名，默认机器名' } }, required: ['room_id'] } },
+  { name: 'room_create', description: '创建灵犀房间（房号随机生成，可设强密码；房间名可自己起并与工作区名区分），与房间内其他电脑/其他 AI 共用对话与文件', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '房号：可留空自动随机生成' }, password: { type: 'string' }, name: { type: 'string', description: '房间名（可读名称，可留空自动命名；与随机房号是两回事）' } } } },
+  { name: 'room_join', description: '用房号+可选密码申请加入一个灵犀房间（跨网络，经加密中继；需房主同意）；本机昵称请用 room_set_name 设置', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '房号（10 位随机字母数字）' }, password: { type: 'string' }, name: { type: 'string', description: '加入后本机使用的房间名（可留空；与房号无关）' } }, required: ['room_id'] } },
+  { name: 'room_rename', description: '修改房间名（可读名称，不影响随机房号；会同步给房间其他成员）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '房号；只加入了一个房间可省略' }, name: { type: 'string', description: '新的房间名（1-60 个字符）' } }, required: ['name'] } },
   { name: 'room_status', description: '列出已加入的房间、成员、待审批申请（isOwner=true 时 pending 里是等待你审批的加入申请）、各端 AI 与 token 余量、开关状态', inputSchema: { type: 'object', properties: {} } },
   { name: 'room_set_name', description: '设置本端昵称（成员列表与发出的消息里显示的名字），立即对房间所有成员生效', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '1-24 个字符' } }, required: ['name'] } },
   { name: 'room_send', description: '向房间发一条消息（所有成员可见；词元工坊一侧的 AI 会像收到普通请求一样处理）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' } }, required: ['text'] } },
@@ -66,7 +67,7 @@ async function callTool(name, args = {}) {
     case 'room_create': {
       const room = runtime.createRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
       runtime.toggle(room.id, 'wake', 'all')
-      return dataResult(`房间 ${room.id} 已创建（${room.password ? '密码保护' : '无密码'}）。\n共享文件夹：${room.folder}\n把房号${room.password ? '和密码' : ''}告诉对方，对方用 room_join 加入；本机与词元工坊互见的消息都落在这个文件夹。`, { ok: true, roomId: room.id, folder: room.folder })
+      return dataResult(`房间「${room.name}」已创建（房号 ${room.id}，${room.password ? '密码保护' : '无密码'}）。\n房间名与随机房号分开：邀请/加入请告诉对方房号${room.password ? '和密码' : ''}，对方用 room_join 加入。\n共享文件夹：${room.folder}\n本机与词元工坊互见的消息都落在这个文件夹。`, { ok: true, roomId: room.id, roomName: room.name, folder: room.folder })
     }
     case 'room_join': {
       const room = runtime.joinRoom({ roomId: args.room_id, password: args.password || '', name: args.name })
@@ -75,7 +76,7 @@ async function callTool(name, args = {}) {
         const t = runtime.toggles(room.id)
         if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
       }
-      return dataResult(`已加入房间 ${room.id}（公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n首次加入默认把「唤醒AI」设为全选：你发消息时会叫醒对方 AI；房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答。可用 room_toggle 修改。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, folder: room.folder })
+      return dataResult(`已加入房间「${room.name}」（房号 ${room.id}，公网中继）。\n共享文件夹：${room.folder}\n用 room_send 发消息，用 room_messages 收新消息（记住返回里最大的 seq，下次传 since_seq）。\n首次加入默认把「唤醒AI」设为全选：你发消息时会叫醒对方 AI；房主在「唤醒对方AI」里选中你时，如果你的客户端支持 MCP sampling 会自动回答。可用 room_toggle 修改。\n看房间界面/共享文件夹：调用 room_panel（支持 MCP Apps 的客户端会在对话里内嵌显示面板），或运行 \`node panel.mjs --open\` / 双击「打开灵犀面板.cmd」。`, { ok: true, roomId: room.id, roomName: room.name, folder: room.folder })
     }
     case 'room_status': {
       const rooms = runtime.status()
@@ -86,6 +87,12 @@ async function callTool(name, args = {}) {
     case 'room_set_name': {
       const clean = runtime.setName(String(args.name || ''))
       return dataResult(`昵称已设置为「${clean}」。房间成员列表与你发出的消息现在都显示这个名字。`, { ok: true, name: clean })
+    }
+    case 'room_rename': {
+      const room = runtime.getRoom(args.room_id)
+      if (!room) return textResult('还没有加入任何房间', true)
+      const updated = runtime.renameRoom(room.id, String(args.name || ''))
+      return dataResult(`房间名已改为「${updated.name}」（房号 ${updated.id} 不变），并会同步给房间其他成员。`, { ok: true, roomId: updated.id, roomName: updated.name })
     }
     case 'room_send': {
       const room = runtime.getRoom(args.room_id)

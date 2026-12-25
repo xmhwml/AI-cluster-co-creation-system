@@ -1,7 +1,7 @@
 /** 灵犀独立运行时：无 DSH 依赖的房间核心装机，供 MCP 服务器与 CLI 使用。与词元工坊实例可共存（默认独立 root）。@module */
 
 import nodePath from 'node:path'
-import { RoomHub } from '../lib/room-core.js'
+import { RoomHub, cleanRoomName, validateRoomName } from '../lib/room-core.js'
 import { Relay } from '../lib/relay.js'
 import { FileSync, answerRoomFileRequest } from '../lib/file-sync.js'
 import { deriveRoomKey, passwordStrengthError } from '../lib/crypto.js'
@@ -132,6 +132,8 @@ export function createRuntime(options = {}) {
         id: ctrlId('st'), ts: Date.now(),
         from: { id: hub.memberId, name: runtime.displayName || hub.machine, kind: 'ai', side: 'local' },
         kind: 'state',
+        roomName: room.name,
+        roomNameTs: room.nameUpdatedAt || 0,
         state: { ai: runtime.displayName || hub.machine, quota: '自有账号', ...toggles },
       }, sendRemote)
     } catch { /* 无链路时忽略 */ }
@@ -152,6 +154,17 @@ export function createRuntime(options = {}) {
         if (msg.kind === 'state' && msg.state && msg.from?.id) {
           if (!room.members.has(msg.from.id)) {
             room.members.set(msg.from.id, { id: msg.from.id, name: msg.from.name || '对方', machine: msg.from.name || '对方', kind: 'owner', side: 'remote', lastSeen: Date.now() })
+          }
+          const remoteNameTs = Number(msg.roomNameTs) || 0
+          const localNameTs = Number(room.nameUpdatedAt) || 0
+          const nameWins = remoteNameTs > localNameTs || (remoteNameTs === localNameTs && msg.from.id === room.ownerId)
+          if (typeof msg.roomName === 'string' && nameWins) {
+            const nextName = cleanRoomName(msg.roomName)
+            if (nextName && nextName !== room.name) {
+              room.name = nextName
+              room.nameUpdatedAt = Math.max(remoteNameTs, localNameTs)
+              hub.save()
+            }
           }
           room.setMemberState(msg.from.id, msg.state)
           return
@@ -203,6 +216,16 @@ export function createRuntime(options = {}) {
       relay.joinRoom(room)
       filesync.watchRoom(room).catch(() => {})
       startJoinLoop(room)
+      return room
+    },
+    /** 改房间名（本机显示，并随状态同步给其他端）；房号不变。 */
+    renameRoom(roomId, rawName) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      room.name = validateRoomName(rawName)
+      room.nameUpdatedAt = Date.now()
+      hub.save()
+      sendState(room)
       return room
     },
     leaveRoom(roomId) {

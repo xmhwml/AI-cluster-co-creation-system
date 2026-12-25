@@ -6,8 +6,8 @@ import { applyPeerResponse } from './peer-files.js'
 const PARAMETERS = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick'], description: 'create 建房；join 加入；invite 补邀请；status 状态；leave 退出；toggle 开关；bind 绑已有对话；new_session 新建对话；set_primary 设主对话；approve/reject/kick 审批或移除成员。' },
-    roomId: { type: 'string', description: '房间号；create 可留空自动生成。' },
+    action: { type: 'string', enum: ['create', 'join', 'invite', 'status', 'leave', 'toggle', 'bind', 'new_session', 'set_primary', 'approve', 'reject', 'kick', 'rename'], description: 'create 建房；join 加入；invite 补邀请；status 状态；leave 退出；toggle 开关；bind 绑已有对话；new_session 新建对话；set_primary 设主对话；approve/reject/kick 审批或移除成员；rename 修改房间名。' },
+    roomId: { type: 'string', description: '房号：10 位随机字母数字，加入/邀请/退出用它；与可读的房间名（name）不是一回事。create 可留空自动生成。' },
     sessionId: { type: 'string', description: '本机会话 id（bind/set_primary）。' },
     memberId: { type: 'string', description: '成员 id（approve/reject/kick）。' },
     password: { type: 'string', description: '房间密码（可选）。' },
@@ -16,7 +16,7 @@ const PARAMETERS = {
     invite: { type: 'string', description: '邀请串 airoom://房间号@地址|密钥。' },
     origin: { type: 'string', description: '对方 GUI 地址（直连）。' },
     key: { type: 'string', description: '邀请串密钥。' },
-    name: { type: 'string', description: '房间备注名（可选）。' },
+    name: { type: 'string', description: '房间名（可读名称，与房间工作区标题同步）：create 时可选（留空自动命名）；join 时可给本机显示的副本起名；rename 时必填，为新的房间名。' },
   },
   required: ['action'],
   additionalProperties: false,
@@ -45,7 +45,7 @@ export function roomManageTool(deps) {
   const { hub, bridge, relay, config, origin, machine, actions } = deps
   return {
     name: 'room_manage',
-    description: '管理灵犀（ai-room）共享房间：建房、加入、邀请、状态、审批/踢人、切开关、绑定或新建对话。用户说建房/加入房间/房间状态/在房间开新对话时使用。房间=共享工作区；新对话不会自动带旧记录，需要时用普通文件工具读写共享文件夹里的交接单.md。',
+    description: '管理灵犀（ai-room）共享房间：建房、加入、邀请、状态、审批/踢人、切开关、绑定或新建对话、改房间名。用户说建房/加入房间/房间状态/在房间开新对话/改房间名时使用。注意区分：房间名（name）是可读名称，与房间工作区标题同步；房号（roomId）是随机 10 位加入凭证，加入/邀请/退出都用它。房间=共享工作区；新对话不会自动带旧记录，需要时用普通文件工具读写共享文件夹里的交接单.md。',
     parameters: PARAMETERS,
     output: { schema: OUTPUT_SCHEMA, render: textRender },
     timeoutMs: 60000,
@@ -61,11 +61,12 @@ export function roomManageTool(deps) {
           result = {
             ok: true,
             roomId: room.id,
+            roomName: room.name,
             hasPassword: password !== '',
             sharedFolder: room.folder,
             localSessionId: sessionId,
             invite: inviteLine(room, origin(), machine),
-            hint: `对方在插件面板或对话里用「加入房间 + 房号${password ? ' + 密码' : ''}」申请加入；申请成功后需房主在面板/对话里同意（approve）才能进入。同一局域网也可用邀请串直连。`,
+            hint: `房间名「${room.name}」只用于本机显示，并会与房间工作区标题同步；邀请/加入请用随机房号 ${room.id}${password ? ' + 密码' : ''}。对方在插件面板或对话里用「加入房间 + 房号」申请，房主同意（approve）后才能进入。同一局域网也可用邀请串直连。`,
           }
         } else if (action === 'bind') {
           const room = hub.getRoom(String(args.roomId || ''))
@@ -80,7 +81,7 @@ export function roomManageTool(deps) {
           if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
           else {
             const created = await actions.createRoomSession(room)
-            result = { ok: true, roomId: room.id, sessionId: created.sessionId, hint: '已在房间工作区新建对话并设为接收房间消息的主对话；左侧「灵犀 ' + room.id + '」工作区里可见。' }
+            result = { ok: true, roomId: room.id, roomName: room.name, sessionId: created.sessionId, hint: '已在房间工作区新建对话并设为接收房间消息的主对话；左侧「' + (room.name || '灵犀房间') + '」工作区里可见。' }
           }
         } else if (action === 'set_primary') {
           const room = hub.getRoom(String(args.roomId || ''))
@@ -118,10 +119,10 @@ export function roomManageTool(deps) {
           const parsed = args.invite ? parseInvite(args.invite) : undefined
           if (parsed) {
             const room = await actions.joinRoom({ roomId: String(parsed.roomId), origin: String(parsed.origin), key: String(parsed.key), name: args.name || '' })
-            result = { ok: true, roomId: room.id, sharedFolder: room.folder, mode: '直连', approved: room.approved, hint: room.approved ? '已进入房间（直连）。' : '已发送加入申请（直连），等待房主同意。' }
+            result = { ok: true, roomId: room.id, roomName: room.name, sharedFolder: room.folder, mode: '直连', approved: room.approved, hint: room.approved ? '已进入房间（直连）。' : '已发送加入申请（直连），等待房主同意。' }
           } else if (args.roomId) {
             const room = await actions.joinRoom({ roomId: String(args.roomId).trim(), password: args.password ? String(args.password) : '', name: args.name || '' })
-            result = { ok: true, roomId: room.id, sharedFolder: room.folder, mode: '公网中继', approved: room.approved, hint: room.approved ? '已进入房间。' : '已发送加入申请，等待房主同意（面板或对话里由房主 approve）。' }
+            result = { ok: true, roomId: room.id, roomName: room.name, sharedFolder: room.folder, mode: '公网中继', approved: room.approved, hint: room.approved ? '已进入房间。' : '已发送加入申请，等待房主同意（面板或对话里由房主 approve）。' }
           } else {
             result = { ok: false, error: '需要房号（+可选密码），或邀请串' }
           }
@@ -129,6 +130,14 @@ export function roomManageTool(deps) {
           const room = hub.getRoom(String(args.roomId || ''))
           if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
           else result = { ok: true, invite: inviteLine(room, origin(), machine), hint: '房号+密码加入走公网中继；邀请串走直连（需网络互通）。' }
+        } else if (action === 'rename') {
+          const room = hub.getRoom(String(args.roomId || ''))
+          if (!room) result = { ok: false, error: `房间 ${args.roomId} 不存在` }
+          else if (typeof args.name !== 'string' || args.name.trim() === '') result = { ok: false, error: '需要 name（新的房间名）' }
+          else {
+            const updated = await actions.renameRoom(room, args.name)
+            result = { ok: true, roomId: updated.id, roomName: updated.name, hint: `房间名已改为「${updated.name}」，并同步到房间工作区标题；房号 ${updated.id} 保持不变。` }
+          }
         } else if (action === 'status') {
           result = { ok: true, machine, quota: hub.selfQuota ?? '未知', rooms: hub.listRooms().map(room => hub.roomView(room)) }
         } else if (action === 'toggle') {
@@ -187,7 +196,7 @@ export function peerFilesTool(deps) {
 /** airoom://<roomId>@<origin>|<key> */
 function inviteLine(room, originValue, machine) {
   const base = originValue || '（无法确定本机 GUI 地址：请把词元工坊地址栏里的完整地址替换进来）'
-  return `airoom://${room.id}@${base}|${room.key}  （房间 ${room.id} @ ${machine}${room.password ? '，密码保护' : ''}）`
+  return `airoom://${room.id}@${base}|${room.key}  （房间名：${room.name || '未命名房间'}；房号：${room.id} @ ${machine}${room.password ? '，密码保护' : ''}）`
 }
 
 export function parseInvite(text) {

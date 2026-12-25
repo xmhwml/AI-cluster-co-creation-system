@@ -8,7 +8,7 @@
  */
 
 import nodeFs from 'node:fs'
-import { RoomHub } from './lib/room-core.js'
+import { RoomHub, cleanRoomName, isPlaceholderRoomTitle, nextDefaultRoomName, validateRoomName } from './lib/room-core.js'
 import { SessionBridge } from './lib/session-bridge.js'
 import { FileSync, answerRoomFileRequest } from './lib/file-sync.js'
 import { RouteServer } from './lib/transport-server.js'
@@ -106,19 +106,152 @@ export async function apply(ctx, rawConfig) {
   bridge.onFiles = (room, msg) => { filesync.onRemoteFiles(room, msg).catch(error => hub.log.warn('ai-room filesync failed', error?.message || error)) }
 
   // UI 动作（/ai-room-ui/* 与 room_manage 工具共用）。
+  /** 每个房间最近一次观察/写入的工作区标题：区分「用户在 DSH 侧改了工作区名」与「本插件写入尚未完成」。 */
+  const lastWorkspaceTitles = new Map()
+  /** 正在读写工作区标题的房间：轮询遇到时跳过，避免把旧标题写回房间名。 */
+  const nameSyncing = new Set()
+  /** 已与既有工作区完成首轮对齐的房间：旧房间以用户手动改过的工作区标题为准。 */
+  const nameHydrated = new Set()
+  const defaultRoomName = () => nextDefaultRoomName(hub.listRooms())
+  /** 只写工作区标题并记录“写成了什么”；失败时保留上次记录，轮询会重试，不会反向覆盖房间名。 */
+  const writeWorkspaceTitle = async (room, title) => {
+    const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+    if (!workspace) return false
+    try {
+      if (workspace.title !== title) await workspace.setTitle(title)
+      lastWorkspaceTitles.set(room.id, title)
+      return true
+    } catch (error) {
+      hub.log.warn('ai-room workspace title sync failed', room.id, error?.message || error)
+      return false
+    }
+  }
+  /** 把默认命名的房间对话也改成新房间名：只动默认格式（灵犀/房间 <房号>、旧房名 + · 对话N），用户自定义标题不动。 */
+  const renameDefaultRoomSessions = async (room, oldName, newName) => {
+    if (!oldName || oldName === newName) return
+    try {
+      const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+      if (!workspace || !workspace.sessionIds.length) return
+      const list = await ctx.sessionController.list({})
+      const byId = new Map((list?.items || []).map(item => [item.sessionId, item]))
+      const prefixes = [`灵犀 ${room.id}`, `房间 ${room.id}`]
+      if (!prefixes.includes(oldName)) prefixes.push(oldName)
+      for (const sid of [...workspace.sessionIds]) {
+        const item = byId.get(sid)
+        const title = item?.projections?.values?.title || item?.projections?.values?.sessionTitle || item?.title || ''
+        if (!title) continue
+        for (const prefix of prefixes) {
+          let nextTitle = ''
+          if (title === prefix) nextTitle = newName
+          else if (title.startsWith(prefix + ' · 对话')) nextTitle = newName + title.slice(prefix.length)
+          if (!nextTitle || nextTitle === title) continue
+          try { await ctx.sessionController.rename({ sessionId: sid, title: nextTitle }) } catch { /* 标题只是展示 */ }
+          break
+        }
+      }
+    } catch { /* 标题只是展示 */ }
+  }
+  /** 房间改名：room.name 与房间工作区标题一起改；房号 id 不变。 */
+  const renameRoom = async (room, rawName) => {
+    const next = validateRoomName(rawName)
+    const old = cleanRoomName(room.name)
+    nameSyncing.add(room.id)
+    try {
+      room.name = next
+      room.nameUpdatedAt = Date.now()
+      hub.save()
+      nameHydrated.add(room.id)
+      const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+      if (workspace && !lastWorkspaceTitles.has(room.id)) lastWorkspaceTitles.set(room.id, cleanRoomName(workspace.title))
+      await writeWorkspaceTitle(room, next)
+      await renameDefaultRoomSessions(room, old, next)
+      try { bridge.sendState(room) } catch { /* 对端稍后由周期状态补上 */ }
+      return room
+    } finally { nameSyncing.delete(room.id) }
+  }
+  /** 轮询工作区标题变化：DSH 侧改名 → 回写房间名；房间名变了而工作区没跟上 → 重试写工作区。 */
+  const syncWorkspaceNames = async () => {
+    for (const room of hub.listRooms()) {
+      if (nameSyncing.has(room.id) || !nameHydrated.has(room.id)) continue
+      const workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+      if (!workspace) continue
+      const title = cleanRoomName(workspace.title)
+      const current = cleanRoomName(room.name)
+      const custom = title !== '' && !isPlaceholderRoomTitle(title, room.id)
+      const seen = lastWorkspaceTitles.get(room.id)
+      if (!current || isPlaceholderRoomTitle(current, room.id)) {
+        // 房间名缺失/仍是旧占位：沿用工作区自定义标题，否则给默认名并写进工作区。
+        const next = custom ? title : defaultRoomName()
+        if (room.name !== next) { room.name = next; room.nameUpdatedAt = Date.now(); hub.save(); try { bridge.sendState(room) } catch { /* ignore */ } }
+        if (workspace.title !== next) {
+          nameSyncing.add(room.id)
+          try { await writeWorkspaceTitle(room, next) } finally { nameSyncing.delete(room.id) }
+        } else if (lastWorkspaceTitles.get(room.id) !== next) lastWorkspaceTitles.set(room.id, next)
+        continue
+      }
+      if (custom && title !== current) {
+        if (seen !== undefined && title === seen) {
+          // 这是上次没写成功的工作区标题（房间名已经改了）：重试写入，不能用旧标题覆盖房间名。
+          nameSyncing.add(room.id)
+          try { await writeWorkspaceTitle(room, current) } finally { nameSyncing.delete(room.id) }
+        } else {
+          // 用户在 DSH 侧改了工作区标题：以工作区为准，回写房间名并跟随默认对话标题。
+          const old = current
+          room.name = title
+          room.nameUpdatedAt = Date.now()
+          hub.save()
+          lastWorkspaceTitles.set(room.id, title)
+          await renameDefaultRoomSessions(room, old, title)
+          try { bridge.sendState(room) } catch { /* ignore */ }
+        }
+      } else if (title !== current) {
+        // 工作区标题被清空或改回旧占位（灵犀 <房号>）：用房间名修正工作区，不把房号当房名。
+        nameSyncing.add(room.id)
+        try { await writeWorkspaceTitle(room, current) } finally { nameSyncing.delete(room.id) }
+      } else if (seen !== current) {
+        lastWorkspaceTitles.set(room.id, current)
+      }
+    }
+  }
   /** 保证房间专属工作区存在（左侧栏分组）；不把外部对话移入/挂进共享工作区。返回 workspaceId。 */
   const ensureWorkspace = async room => {
-    if (room.workspaceId) {
-      const existing = ctx.workspaceRegistry.get(room.workspaceId)
-      if (existing) return room.workspaceId
-    }
-    const workspace = await ctx.workspaceRegistry.create(room.folder, `灵犀 ${room.id}`)
-    room.workspaceId = workspace.id
+    nameSyncing.add(room.id)
     try {
-      if (workspace.title !== `灵犀 ${room.id}` && /^(AI 房间 |汇智空间 |room-)/.test(workspace.title)) await workspace.setTitle(`灵犀 ${room.id}`)
-    } catch { /* 标题只是展示 */ }
-    hub.save()
-    return room.workspaceId
+      let workspace = room.workspaceId ? ctx.workspaceRegistry.get(room.workspaceId) : undefined
+      if (!workspace) {
+        if (!cleanRoomName(room.name) || isPlaceholderRoomTitle(room.name, room.id)) {
+          room.name = defaultRoomName()
+          hub.save()
+        }
+        workspace = await ctx.workspaceRegistry.create(room.folder, room.name)
+        room.workspaceId = workspace.id
+      }
+      const first = !nameHydrated.has(room.id)
+      const title = cleanRoomName(workspace.title)
+      const custom = title !== '' && !isPlaceholderRoomTitle(title, room.id)
+      let current = cleanRoomName(room.name)
+      if (first) {
+        // 旧房间首次对齐：若用户已在 DSH 侧把工作区改成自定义标题，就以工作区标题为房间名；
+        // 否则保留/补全房间名，并把旧的占位标题（灵犀 <房号>）换成房间名。
+        if (custom) {
+          if (room.name !== title) { room.name = title; room.nameUpdatedAt = Date.now(); hub.save() }
+        } else if (!current || isPlaceholderRoomTitle(current, room.id)) {
+          room.name = defaultRoomName()
+          room.nameUpdatedAt = Date.now()
+          hub.save()
+        }
+        nameHydrated.add(room.id)
+      } else if (!current || isPlaceholderRoomTitle(current, room.id)) {
+        room.name = custom ? title : defaultRoomName()
+        room.nameUpdatedAt = Date.now()
+        hub.save()
+        current = room.name
+      }
+      if (workspace.title !== room.name) await writeWorkspaceTitle(room, room.name)
+      else lastWorkspaceTitles.set(room.id, room.name)
+      hub.save()
+      return room.workspaceId
+    } finally { nameSyncing.delete(room.id) }
   }
   /** 把房间主对话设为房间工作区里的某个对话（不会把外部对话移入/挂进共享工作区）。 */
   const bindSession = async (room, sessionId) => {
@@ -146,7 +279,8 @@ export async function apply(ctx, rawConfig) {
     try {
       const workspace = ctx.workspaceRegistry.get(room.workspaceId)
       const n = (workspace?.sessionIds.length || 0) + 1
-      await ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id} · 对话${n}` })
+      const base = cleanRoomName(room.name) || '灵犀房间'
+      await ctx.sessionController.rename({ sessionId, title: n === 1 ? base : `${base} · 对话${n}` })
     } catch { /* 标题只是展示 */ }
     room.sessionId = sessionId
     hub.save()
@@ -303,6 +437,7 @@ export async function apply(ctx, rawConfig) {
       bridge.broadcastStateAll()
       return clean
     },
+    renameRoom: (room, name) => renameRoom(room, name),
     setToggle: (room, key, value) => {
       const toggles = room.setToggle(key, value, config, hub.memberId)
       hub.save()
@@ -488,7 +623,11 @@ export async function apply(ctx, rawConfig) {
       try { bridge.retryHistoryRequest(room) } catch { /* closing */ }
     }
   }, 5000)
-  own(() => { quotaTimer(); stateTimer(); scanTimer(); joinTimer() })
+  // 房间名 ↔ 工作区标题：定时检查 DSH 侧是否改了工作区名；本插件自己的改名有 nameSyncing 保护，不会被回写覆盖。
+  const nameTimer = ctx.timer.interval(() => {
+    syncWorkspaceNames().catch(error => hub.log.warn('ai-room room-name sync failed', error?.message || error))
+  }, 1500)
+  own(() => { quotaTimer(); stateTimer(); scanTimer(); joinTimer(); nameTimer() })
 
   const roomToolDefs = [
     roomManageTool({

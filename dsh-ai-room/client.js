@@ -654,7 +654,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       .lx-chip-accent { color: var(--dsw-alias-state-business-primary, #4d6bfe); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 12%, transparent); }
       .lx-chip-warn { color: var(--dsw-alias-state-warn-label, #b45309); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 13%, transparent); }
       .lx-room-row-icon { width: 28px; height: 28px; border-radius: 9px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, var(--dsw-alias-state-business-primary, #4d6bfe), color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 48%, #8b5cf6)); }
-      .lx-room-row-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lx-room-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .lx-room-row-name { min-width: 0; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, inherit); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lx-room-row-sub { min-width: 0; font-size: 11.5px; line-height: 1.4; color: var(--dsw-alias-label-tertiary, #666); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .lx-room-detail { padding: 12px 16px 16px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .05)); }
       .lx-room-detail-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .lx-room-detail-id { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary, inherit); }
@@ -662,6 +664,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       .lx-copied { font-size: 11.5px; color: var(--dsw-alias-state-success-primary, #16a34a); white-space: nowrap; }
       .lx-room-meta { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
       .lx-room-meta-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; line-height: 1.65; color: var(--dsw-alias-label-tertiary, #666); }
+      .lx-room-name-text { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary, inherit); }
+      .lx-room-name-edit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .lx-input-roomname { flex: 0 1 220px; min-width: 140px; height: 30px; }
       .lx-path { font-size: 11.5px; padding: 1px 6px; border-radius: 5px; color: var(--dsw-alias-label-secondary, #555); background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, .06)); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
       .lx-banner { margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 12px; line-height: 1.55; }
       .lx-banner-warn { color: var(--dsw-alias-state-warn-label, #b45309); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 9%, transparent); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #d97706) 26%, transparent); }
@@ -1083,7 +1088,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             showAuthors: Array.isArray(room.members) && room.members.length > 1,
             running: sessionRunning, live: sessionLive, quotaOk: room.quotaOk !== false,
             hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
-            emptyRoom: '灵犀 ' + room.roomId + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
+            emptyRoom: (room.name || '未命名房间') + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
             emptyTitle: '这个对话还没有消息',
             emptyHint: '在下方输入框说句话开始吧；每个对话只保留自己的记录。',
           })),
@@ -1121,20 +1126,37 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           : null)
     }
 
-    function RoomCard({ room, memberId, busy, onToggle, onLeave, onApprove, onReject, onKick }) {
+    function RoomCard({ room, memberId, busy, onToggle, onLeave, onApprove, onReject, onKick, onRename }) {
       const self = room.members.find(m => m.id === memberId)
       const [copied, setCopied] = React.useState('')
       const [showPw, setShowPw] = React.useState(false)
+      const [editingName, setEditingName] = React.useState(false)
+      const [nameDraft, setNameDraft] = React.useState(room.name || '')
       const pending = Array.isArray(room.pending) ? room.pending : []
       const awaiting = !room.isOwner && room.approved === false && !room.kicked
       const isOwner = room.isOwner === true
+      React.useEffect(() => {
+        if (!editingName) setNameDraft(room.name || '')
+      }, [room.name, editingName])
+      const cancelName = () => { setEditingName(false); setNameDraft(room.name || '') }
+      const saveName = () => {
+        const next = (nameDraft || '').trim()
+        if (!next) { setCopied('房间名不能为空'); setTimeout(() => setCopied(''), 2000); return }
+        if (next === room.name) { setEditingName(false); return }
+        Promise.resolve(onRename && onRename(room.roomId, next)).then(() => {
+          setNameDraft(next)
+          setEditingName(false)
+          setCopied('房间名已保存，工作区名已同步')
+          setTimeout(() => setCopied(''), 2500)
+        }).catch(() => { /* 错误提示由上层 Panel 显示 */ })
+      }
       const copyInvite = () => {
         api('/invite', { roomId: room.roomId }).then(v => navigator.clipboard.writeText(v.invite))
           .then(() => { setCopied('已复制邀请串'); setTimeout(() => setCopied(''), 2000) })
           .catch(() => setCopied('复制失败'))
       }
       const copyRoomInfo = () => {
-        const lines = ['【灵犀】邀请你加入我的房间', '房号：' + room.roomId]
+        const lines = ['【灵犀】邀请你加入我的房间', '房间名：' + (room.name || '未命名房间'), '房号：' + room.roomId]
         if (room.password) lines.push('密码：' + room.password)
         lines.push('在「灵犀」面板 → 加入房间，填房号' + (room.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
         lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
@@ -1146,7 +1168,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       return h('div', { className: 'lx-room-detail' },
         h('div', { className: 'lx-room-detail-head' },
           h('span', { className: 'lx-room-detail-id' }, '房号：' + room.roomId),
-          h('button', { className: 'lx-btn lx-btn-sm', onClick: copyRoomInfo, title: '复制房号+密码，直接发给朋友' }, '复制房间信息'),
+          h('button', { className: 'lx-btn lx-btn-sm', onClick: copyRoomInfo, title: '复制房间名+房号+密码，直接发给朋友' }, '复制房间信息'),
           h('button', { className: 'lx-btn lx-btn-sm', onClick: copyInvite }, '复制邀请串'),
           room.hasPassword ? h('span', { className: 'lx-chip', title: '设置了密码' }, '🔒 加密') : null,
           isOwner ? h('span', { className: 'lx-chip lx-chip-accent' }, '房主') : null,
@@ -1155,6 +1177,21 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           copied ? h('span', { className: 'lx-copied' }, copied) : null,
           h('button', { className: 'lx-btn lx-btn-sm lx-btn-danger', disabled: busy, onClick: () => { closeDialog(roomDialogId(room.roomId)); onLeave(room.roomId) } }, '退出')),
         h('div', { className: 'lx-room-meta' },
+          h('div', { className: 'lx-room-meta-line' },
+            h('span', null, '房间名：'),
+            editingName
+              ? h('span', { className: 'lx-room-name-edit' },
+                  h('input', {
+                    className: 'lx-input lx-input-roomname', value: nameDraft, maxLength: 60,
+                    placeholder: '给房间起个名字', autoFocus: true,
+                    onChange: e => setNameDraft(e.target.value),
+                    onKeyDown: e => { if (e.key === 'Enter') { e.preventDefault(); saveName() } else if (e.key === 'Escape') { e.preventDefault(); cancelName() } },
+                  }),
+                  h('button', { className: 'lx-btn lx-btn-sm lx-btn-primary', disabled: busy || nameDraft.trim() === '', onClick: saveName }, '保存'),
+                  h('button', { className: 'lx-btn lx-btn-sm', disabled: busy, onClick: cancelName }, '取消'))
+              : h('span', { className: 'lx-room-name-text' }, room.name || '未命名房间'),
+            !editingName ? h('button', { className: 'lx-btn lx-btn-sm', onClick: () => { setNameDraft(room.name || ''); setEditingName(true) } }, '改名') : null,
+            !editingName ? h('span', { style: { fontSize: '11.5px', color: 'var(--dsw-alias-label-caption, #999)' } }, '与工作区名同步') : null),
           h('div', { className: 'lx-room-meta-line' },
             h('span', null, '共享文件夹：'),
             h('span', { className: 'lx-path' }, room.sharedFolder)),
@@ -1186,6 +1223,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [notice, setNotice] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [newPassword, setNewPassword] = React.useState('')
+      const [newRoomName, setNewRoomName] = React.useState('')
       const [joinId, setJoinId] = React.useState('')
       const [joinPassword, setJoinPassword] = React.useState('')
       const [nick, setNick] = React.useState('')
@@ -1276,7 +1314,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
               h('span', { className: 'lx-row-icon' }, h(EnterIcon)),
               h('span', { className: 'lx-row-text' },
                 h('span', { className: 'lx-row-title' }, '加入房间'),
-                h('span', { className: 'lx-row-desc' }, '输入房主分享的房间号，申请加入联机')),
+                h('span', { className: 'lx-row-desc' }, '输入房主分享的房号，申请加入联机')),
               h('span', { className: 'lx-chevron', 'aria-hidden': true })),
             h('button', {
               type: 'button', className: 'lx-card lx-action-card',
@@ -1310,7 +1348,9 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
                     onClick: () => openDialog(roomDialogId(room.roomId)),
                   },
                     h('span', { className: 'lx-room-row-icon', 'aria-hidden': true }, h(RoomIcon, { size: 16 })),
-                    h('span', { className: 'lx-room-row-name' }, room.name || ('房间 ' + room.roomId)),
+                    h('span', { className: 'lx-room-row-text' },
+                      h('span', { className: 'lx-room-row-name' }, room.name || '未命名房间'),
+                      h('span', { className: 'lx-room-row-sub' }, '房号 ' + room.roomId)),
                     h('span', { className: 'lx-chevron', 'aria-hidden': true }))))
               : h('div', { className: 'lx-card lx-empty-sm' }, '还没有房间：在上方创建或加入一个。')),
 
@@ -1321,10 +1361,11 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             h('button', { className: 'lx-btn lx-btn-sm', onClick: copyInstallGuide, title: '复制给朋友的安装步骤（含索引地址）' }, '复制朋友的安装指引')),
 
           modalNode(JOIN_DIALOG_ID, '加入房间', [
-            h('p', { className: 'lx-modal-desc' }, '输入房主分享的房间号，申请加入联机。'),
+            h('p', { className: 'lx-modal-desc' }, '输入房主分享的房号（和密码），申请加入联机。房间名只用于本机显示，不参与加入。'),
             h('div', { className: 'lx-join-grid' },
-              h('input', { className: 'lx-input', placeholder: '房间号', value: joinId, onChange: e => setJoinId(e.target.value) }),
+              h('input', { className: 'lx-input', placeholder: '房号（10 位字母数字）', value: joinId, onChange: e => setJoinId(e.target.value) }),
               h('input', { className: 'lx-input', placeholder: '密码（可选）', value: joinPassword, onChange: e => setJoinPassword(e.target.value) })),
+            h('div', { className: 'lx-sec-hint', style: { margin: '0' } }, '加入后房间名取自本机的房间工作区名；可在房间详情里改名，两边会同步。'),
             h('button', {
               className: 'lx-btn lx-btn-primary lx-btn-block', disabled: busy || joinId.trim() === '',
               onClick: () => run(async () => {
@@ -1337,30 +1378,35 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           modalNode(CREATE_DIALOG_ID, '创建房间', [
             h('p', { className: 'lx-modal-desc' }, '作为房主创建新房间，邀请朋友加入联机。'),
             h('div', { className: 'lx-field-row' },
-              h('input', { className: 'lx-input lx-input-roomid', value: nextRoomId, readOnly: true, title: '强房号：10 位字母数字混合，可点「换一个」重新生成' }),
-              h('button', { className: 'lx-btn', onClick: () => setNextRoomId(genRoomId()), title: '换一个强房号' }, '换一个')),
-            h('div', { className: 'lx-sec-hint', style: { margin: '0' } }, '房号已增强：10 位字母+数字混合（约 1 千万亿种组合），不易被猜到'),
+              h('input', { className: 'lx-input', placeholder: '房间名（可留空，自动命名为「灵犀房间」）', value: newRoomName, maxLength: 60, onChange: e => setNewRoomName(e.target.value) })),
+            h('div', { className: 'lx-sec-hint', style: { margin: '0 0 2px' } }, '房间名只用于展示，并会与左侧房间工作区的名字同步；以后可随时在房间详情里改。'),
+            h('div', { className: 'lx-field-row' },
+              h('input', { className: 'lx-input lx-input-roomid', value: nextRoomId, readOnly: true, title: '房号：随机 10 位字母数字，加入凭证；可点「换一个」重新生成' }),
+              h('button', { className: 'lx-btn', onClick: () => setNextRoomId(genRoomId()), title: '换一个随机房号' }, '换一个')),
+            h('div', { className: 'lx-sec-hint', style: { margin: '0 0 8px' } }, '房号是随机生成的 10 位字母+数字（约 1 千万亿种组合），专门用于邀请和加入，与房间名无关。'),
             h('div', { className: 'lx-field-row' },
               h('input', { className: 'lx-input', placeholder: '密码（可选；≥8 位且含字母和数字）', value: newPassword, onChange: e => setNewPassword(e.target.value) }),
               h('button', { className: 'lx-btn', onClick: () => setNewPassword(genStrongPassword()), title: '自动生成 14 位强密码' }, '生成强密码')),
             h('button', {
               className: 'lx-btn lx-btn-primary lx-btn-block', disabled: busy,
               onClick: () => run(async () => {
-                const v = await api('/create', { roomId: nextRoomId, password: newPassword })
+                const v = await api('/create', { roomId: nextRoomId, password: newPassword, name: (newRoomName || '').trim() })
                 setNewPassword('')
+                setNewRoomName('')
                 setNextRoomId(genRoomId())
                 const r = v.room || {}
+                const roomName = r.name || '未命名房间'
                 if (r.roomId) {
-                  const lines = ['【灵犀】邀请你加入我的房间', '房号：' + r.roomId]
+                  const lines = ['【灵犀】邀请你加入我的房间', '房间名：' + roomName, '房号：' + r.roomId]
                   if (r.password) lines.push('密码：' + r.password)
                   lines.push('在「灵犀」面板 → 加入房间，填房号' + (r.password ? ' + 密码' : '') + '，点「发送加入申请」，由房主同意。')
                   lines.push('还没装灵犀插件？词元工坊 → 插件 → 添加插件，粘贴这个地址安装：')
                   lines.push(LATEST_TGZ_URL)
                   try {
                     await navigator.clipboard.writeText(lines.join('\n'))
-                    setNotice('房间 ' + r.roomId + ' 已创建，房间信息（房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
+                    setNotice('房间「' + roomName + '」已创建（房号 ' + r.roomId + '）。房间信息（房间名+房号' + (r.password ? '+密码' : '') + '）已复制到剪贴板，发给朋友即可加入。')
                   } catch {
-                    setNotice('房间 ' + r.roomId + ' 已创建。复制房间信息失败，可在房间详情里点「复制房间信息」。')
+                    setNotice('房间「' + roomName + '」已创建（房号 ' + r.roomId + '）。复制房间信息失败，可在房间详情里点「复制房间信息」。')
                   }
                   setTimeout(() => setNotice(''), 10000)
                 }
@@ -1382,7 +1428,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
                 }).catch(() => {}).finally(() => closeDialog(NICK_DIALOG_ID)),
               }, '保存')),
           ]),
-          ...rooms.map(room => modalNode(roomDialogId(room.roomId), room.name || ('房间 ' + room.roomId), [
+          ...rooms.map(room => modalNode(roomDialogId(room.roomId), room.name || '未命名房间', [
             h(RoomCard, {
               room, memberId: state.memberId, busy,
               onToggle: (roomId, key, value) => runQuiet(() => api('/toggle', { roomId, key, value })),
@@ -1390,6 +1436,13 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
               onApprove: (roomId, memberId) => runQuiet(() => api('/approve', { roomId, memberId })),
               onReject: (roomId, memberId) => runQuiet(() => api('/reject', { roomId, memberId })),
               onKick: (roomId, memberId) => runQuiet(() => api('/kick', { roomId, memberId })),
+              onRename: (roomId, name) => run(async () => {
+                const v = await api('/rename', { roomId, name })
+                const nextName = (v.room && v.room.name) || name
+                setNotice('房间名已改为「' + nextName + '」，左侧工作区名已同步（房号 ' + roomId + ' 不变）。')
+                setTimeout(() => setNotice(''), 8000)
+                return v
+              }),
             }),
           ], true))))
     }

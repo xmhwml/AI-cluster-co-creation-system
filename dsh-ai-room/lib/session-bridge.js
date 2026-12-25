@@ -6,6 +6,7 @@ import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { assistantTextOf, assistantThinkingOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 import { selectorTargetIds } from './permissions.js'
+import { cleanRoomName } from './room-core.js'
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -89,7 +90,7 @@ export class SessionBridge {
       const title = item?.projections?.values?.title || item?.projections?.values?.sessionTitle || item?.title || ''
       // 空标题，或 DSH 从注入的历史提示自动生成的长标题：统一改成可读的房间名。
       if (!title || /^【(房间|载入的历史对话|灵犀交接)/.test(title)) {
-        await this.ctx.sessionController.rename({ sessionId, title: `灵犀 ${room.id}` })
+        await this.ctx.sessionController.rename({ sessionId, title: cleanRoomName(room.name) || '灵犀房间' })
       }
     } catch { /* 标题只是展示 */ }
   }
@@ -650,6 +651,19 @@ export class SessionBridge {
       if (!room.members.has(msg.from.id)) {
         room.members.set(msg.from.id, { id: msg.from.id, name: msg.from.name || '对方', machine: msg.from.name || '对方', kind: 'owner', side: 'remote', lastSeen: Date.now() })
       }
+      // 房间名带更新时间：只接受比本地更新的改名（任一成员改名都会同步到其他端），周期状态不会来回覆盖。
+      const remoteNameTs = Number(msg.roomNameTs) || 0
+      const localNameTs = Number(room.nameUpdatedAt) || 0
+      // 旧数据都没有时间戳（0）时以房主的房间名为准；时间戳相同就避免来回覆盖。
+      const nameWins = remoteNameTs > localNameTs || (remoteNameTs === localNameTs && msg.from.id === room.ownerId)
+      if (typeof msg.roomName === 'string' && nameWins) {
+        const nextName = cleanRoomName(msg.roomName)
+        if (nextName && nextName !== room.name) {
+          room.name = nextName
+          room.nameUpdatedAt = Math.max(remoteNameTs, localNameTs)
+          this.hub.save()
+        }
+      }
       room.setMemberState(msg.from.id, msg.state)
       return
     }
@@ -728,6 +742,8 @@ export class SessionBridge {
     this.sendOutbound(room, {
       from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local' },
       kind: 'state',
+      roomName: room.name,
+      roomNameTs: room.nameUpdatedAt || 0,
       state: { ai: this.hub.memberName || this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
     })
   }

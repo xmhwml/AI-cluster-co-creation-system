@@ -109,12 +109,16 @@ const server = nodeHttp.createServer(async (req, res) => {
           const t = runtime.toggles(room.id)
           if (t.wake === 'none') runtime.toggle(room.id, 'wake', 'all')
         }
-        return send(res, 200, { ok: true, roomId: room.id })
+        return send(res, 200, { ok: true, roomId: room.id, name: room.name })
       }
       if (action === 'create') {
-        const room = runtime.createRoom({ password: body.password || '' })
+        const room = runtime.createRoom({ roomId: body.roomId || '', password: body.password || '', name: body.name || '' })
         runtime.toggle(room.id, 'wake', 'all')
-        return send(res, 200, { ok: true, roomId: room.id })
+        return send(res, 200, { ok: true, roomId: room.id, name: room.name })
+      }
+      if (action === 'rename') {
+        const room = runtime.renameRoom(roomId, String(body.name ?? ''))
+        return send(res, 200, { ok: true, room: runtime.hub.roomView(room) })
       }
       if (action === 'name') { runtime.setName(String(body.name || '')); return send(res, 200, { ok: true, name: runtime.displayName }) }
       if (action === 'send') { const stored = runtime.send(roomId, String(body.text || '')); return send(res, 200, { ok: true, seq: stored?.seq }) }

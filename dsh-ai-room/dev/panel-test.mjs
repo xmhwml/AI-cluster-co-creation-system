@@ -36,9 +36,13 @@ try {
   // 昵称 + 创建房间
   const n = await post('/api/name', { name: 'PanelAI' })
   check('set nickname', n.ok === true, JSON.stringify(n))
-  const created = await post('/api/create', { password: '' })
-  check('create room via panel', created.ok === true && /^[A-HJ-NP-Z2-9]{10}$/.test(created.roomId), JSON.stringify(created))
+  const created = await post('/api/create', { password: '', name: '机械臂' })
+  check('create room via panel', created.ok === true && /^[A-HJ-NP-Z2-9]{10}$/.test(created.roomId) && created.name === '机械臂', JSON.stringify(created))
   const roomId = created.roomId
+  const renamed = await post('/api/rename', { roomId, name: '机械臂二号' })
+  check('rename room keeps id and changes name', renamed.ok === true && renamed.room?.roomId === roomId && renamed.room?.name === '机械臂二号', JSON.stringify(renamed))
+  const stateWithName = await get('/api/state')
+  check('state exposes room name separately from room id', stateWithName.rooms.find(r => r.roomId === roomId)?.name === '机械臂二号', JSON.stringify(stateWithName.rooms.find(r => r.roomId === roomId)))
   const createdToggles = (await get('/api/state')).rooms.find(r => r.roomId === roomId)?.toggles || {}
   check('new room defaults wake=all and no bearToken', createdToggles.wake === 'all' && createdToggles.bearToken === undefined, JSON.stringify(createdToggles))
   const tg = await post('/api/toggle', { roomId, key: 'wake', value: 'none' })
@@ -73,7 +77,7 @@ try {
   const pageHtml = await (await fetch(base + '/')).text()
   check('panel page renders chat image/file + native-style thinking + in-page preview helpers', pageHtml.includes('function msgHtml') && pageHtml.includes('/api/raw?roomId=') && pageHtml.includes('msg-img') && pageHtml.includes('function thinkHtml') && pageHtml.includes('msg-think-preview') && pageHtml.includes('function openAsset') && pageHtml.includes('data-rel='))
   // 面板加入房主的房间 → 审批 → 双向聊天
-  const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '' })
+  const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '', name: '绘画' })
   const joined = await post('/api/join', { roomId: 'PANELTEST9', password: '' })
   check('join room via panel', joined.ok === true, JSON.stringify(joined))
   let pendingId = null
@@ -91,6 +95,22 @@ try {
     if (s.rooms.find(r => r.roomId === 'PANELTEST9')?.approved) { approved = true; break }
   }
   check('panel room becomes approved', approved)
+  let syncedName = ''
+  for (let i = 0; i < 15; i += 1) {
+    await sleep(300)
+    const s = await get('/api/state')
+    syncedName = s.rooms.find(r => r.roomId === 'PANELTEST9')?.name || ''
+    if (syncedName === '绘画') break
+  }
+  check('joined panel adopts owner room name (separate from room id)', syncedName === '绘画' && (await get('/api/state')).rooms.find(r => r.roomId === 'PANELTEST9')?.roomId === 'PANELTEST9', syncedName)
+  await post('/api/rename', { roomId: 'PANELTEST9', name: '绘画·改' })
+  let hostSawName = ''
+  for (let i = 0; i < 20; i += 1) {
+    await sleep(300)
+    hostSawName = host.getRoom('PANELTEST9')?.name || ''
+    if (hostSawName === '绘画·改') break
+  }
+  check('room rename propagates to the other side', hostSawName === '绘画·改', hostSawName)
   const joinedToggles = (await get('/api/state')).rooms.find(r => r.roomId === 'PANELTEST9')?.toggles || {}
   check('joined room defaults wake=all and no bearToken', joinedToggles.wake === 'all' && joinedToggles.bearToken === undefined, JSON.stringify(joinedToggles))
   host.send('PANELTEST9', '房主发来的消息', 'chat', '房主')

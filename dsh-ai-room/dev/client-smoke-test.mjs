@@ -145,7 +145,7 @@ const fakeState = {
   memberId: 'm-me',
   rooms: [
     {
-      roomId: 'KXANSWSAQ4', name: '', hasPassword: true, password: 'zm@4Km4Fr+%w^D',
+      roomId: 'KXANSWSAQ4', name: '机械臂', hasPassword: true, password: 'zm@4Km4Fr+%w^D',
       sharedFolder: 'C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4',
       localSessionId: 'session-a', workspaceId: 'ws-1', sessions: ['session-a', 'session-b'],
       quotaOk: true, relay: true, isOwner: true, ownerId: 'm-me', approved: true, kicked: false,
@@ -157,13 +157,13 @@ const fakeState = {
       ],
     },
     {
-      roomId: 'WAITINGWB12', name: '', hasPassword: false, password: '',
+      roomId: 'WAITINGWB12', name: '等待中的房间', hasPassword: false, password: '',
       sharedFolder: 'C:\\x', localSessionId: 'session-w', workspaceId: 'ws-2', sessions: ['session-w'],
       quotaOk: true, relay: false, isOwner: false, ownerId: 'm-owner', approved: false, kicked: false,
       pending: [], peers: [], members: [{ id: 'm-me', name: 'LAPTOP', kind: 'owner', side: 'local' }],
     },
     {
-      roomId: 'KICKEDAB12', name: '', hasPassword: false, password: '',
+      roomId: 'KICKEDAB12', name: '被移出的房间', hasPassword: false, password: '',
       sharedFolder: 'C:\\y', localSessionId: 'session-k', workspaceId: 'ws-3', sessions: [],
       quotaOk: true, relay: true, isOwner: false, ownerId: 'm-owner', approved: false, kicked: true,
       pending: [], peers: [], members: [],
@@ -188,7 +188,13 @@ try {
   const nickRows = collectElements(tree, node => hasClass(node, 'lx-nick-row'))
   const roomRows = collectElements(tree, node => hasClass(node, 'lx-room-row'))
   check('setup sections and rooms open as small dialogs (closed by default)', dialogs.length === 6 && dialogs.every(d => d.props.open === undefined) && dialogTexts.some(t => t.includes('加入房间')) && dialogTexts.some(t => t.includes('创建房间')) && dialogTexts.some(t => t.includes('我的昵称')), JSON.stringify({ count: dialogs.length, dialogTexts: dialogTexts.map(t => t.slice(0, 60)) }))
-  check('action cards and room rows are compact clickable rows', actionRows.length === 2 && nickRows.length === 1 && roomRows.length === 3 && roomRows.every(r => { const t = nodeText(r); return /房间\s+[A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify({ actions: actionRows.length, nicks: nickRows.length, rooms: roomRows.map(r => nodeText(r)) }))
+  check('action cards and room rows are compact clickable rows', actionRows.length === 2 && nickRows.length === 1 && roomRows.length === 3 && roomRows.every(r => { const t = nodeText(r); return /房号 [A-Z0-9]{10}/.test(t) && !t.includes('共享文件夹') && !t.includes('复制房间信息') && !t.includes('成员') }), JSON.stringify({ actions: actionRows.length, nicks: nickRows.length, rooms: roomRows.map(r => nodeText(r)) }))
+  check('room list shows room name as title and room number as secondary line', (() => { const rows = roomRows.map(r => nodeText(r)); return rows.some(t => t.includes('机械臂') && t.includes('房号 KXANSWSAQ4')) && rows.some(t => t.includes('等待中的房间') && t.includes('房号 WAITINGWB12')) })(), JSON.stringify(roomRows.map(r => nodeText(r))))
+  check('room detail shows editable room name synced with workspace', text.includes('房间名：') && text.includes('与工作区名同步') && text.includes('改名') && text.includes('机械臂'), text.slice(0, 900))
+  const createDialog = dialogs.find(d => nodeText(d).includes('创建房间'))
+  const joinDialog = dialogs.find(d => nodeText(d).includes('加入房间'))
+  const inputPlaceholders = dialog => collectElements(dialog, n => n.type === 'input').map(n => String(n.props?.placeholder || ''))
+  check('create dialog distinguishes room name and random room number', inputPlaceholders(createDialog).some(p => p.includes('房间名（可留空')) && dialogTexts.some(t => t.includes('房号是随机生成') && t.includes('换一个')) && dialogTexts.some(t => t.includes('输入房主分享的房号') && !t.includes('房间号')), JSON.stringify({ create: inputPlaceholders(createDialog), join: inputPlaceholders(joinDialog), dialogs: dialogTexts.map(t => t.slice(0, 160)) }))
   check('nickname row is above the room list', text.indexOf('我的昵称') > -1 && text.indexOf('我的房间') > -1 && text.indexOf('我的昵称') < text.indexOf('我的房间'), text.slice(0, 260))
 } catch (error) { check('Panel renders with rooms', false, error.stack || String(error)) }
 
@@ -242,7 +248,7 @@ try {
 // 4) 对话区 hoc 层：当前会话属于某个房间时用房间聊天完全顶替默认消息流；非房间会话原样放行
 try {
   const frame = registered['conversation.hero.frame']
-  const fakeRoom = { roomId: 'KXANSWSAQ4', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a', quotaOk: true }
+  const fakeRoom = { roomId: 'KXANSWSAQ4', name: '机械臂', members: [{ id: 'm-me' }, { id: 'm-peer' }], sessions: ['session-a', 'session-b'], localSessionId: 'session-a', quotaOk: true }
   const fakeMessages = [
     { seq: 1, ts: 1797861800000, from: { id: 'm-peer', name: 'zcj', kind: 'user' }, text: '你好房间' },
     { seq: 2, ts: 1797861801000, from: { id: 'm-me', name: 'LAPTOP', kind: 'ai' }, text: '本机 AI 回复', thinking: '这是本机 AI 的思考内容' },
@@ -272,7 +278,7 @@ try {
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const emptyText = texts.join(' ')
-  check('empty room conversation shows room caption without handover button', emptyText.includes('灵犀 KXANSWSAQ4') && emptyText.includes('这个对话还没有消息') && !emptyText.includes('读取交接单'), emptyText.slice(0, 400))
+  check('empty room conversation shows room caption without handover button', emptyText.includes('机械臂') && emptyText.includes('这个对话还没有消息') && !emptyText.includes('读取交接单'), emptyText.slice(0, 400))
   // 离线成员不在 members 里，但历史消息仍要显示作者名
   const loneRoom = { ...fakeRoom, members: [{ id: 'm-me', side: 'local' }] }
   beginHooks(['session-a', loneRoom, 'm-me', fakeMessages, [], false, false, false, true])
