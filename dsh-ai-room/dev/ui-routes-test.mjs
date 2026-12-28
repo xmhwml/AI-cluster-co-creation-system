@@ -1,9 +1,16 @@
 /** /ai-room-ui 路由回归测试：每个 GET/POST 路由 → 调用对应 actions 并返回正确 JSON。 */
 import { Readable } from 'node:stream'
+import { EventEmitter } from 'node:events'
+import nodeFs from 'node:fs'
+import nodeOs from 'node:os'
+import nodePath from 'node:path'
 import { pathToFileURL } from 'node:url'
 const { RouteServer } = await import(pathToFileURL('D:/插件/dsh-ai-room/lib/transport-server.js').href)
 
 const calls = []
+const tmpPngPath = nodePath.join(nodeOs.tmpdir(), `lx-ui-routes-${process.pid}.png`)
+nodeFs.writeFileSync(tmpPngPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+process.on('exit', () => { try { nodeFs.rmSync(tmpPngPath, { force: true }) } catch { /* ignore */ } })
 const room = {
   id: 'KXANSWSAQ4', key: 'khex', folder: 'C:/fake-room', password: 'pw', name: '机械臂',
   members: new Map([
@@ -21,7 +28,7 @@ const actions = {
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
   readSessionChat: async (r, sid, opts) => { calls.push(['readSessionChat', sid, opts]); return { messages: [{ seq: 7, ts: 2, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'hello' }], hasMore: false, oldestSeq: 7, running: true } },
   readSessionLive: async (r, sid) => { calls.push(['readSessionLive', sid]); return { running: true, thinking: 'The user greeted in Chinese', answer: '', startedAt: 1000, elapsedMs: 1500, active: true, updatedAt: 2000 } },
-  ensureRoomFile: async (r, p) => { calls.push(['ensureRoomFile', p]); return { path: 'C:\\room\\' + p, rel: p, size: 42 } },
+  ensureRoomFile: async (r, p) => { calls.push(['ensureRoomFile', p]); return p === 'room-raw.png' ? { path: tmpPngPath, rel: p, size: 4 } : { path: 'C:\\room\\' + p, rel: p, size: 42 } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
   deleteSession: async (r, sid) => { calls.push(['deleteSession', sid]); return r },
   approveMember: (r, mid) => { calls.push(['approveMember', mid]); return r },
@@ -55,9 +62,11 @@ const ctx = {
 const server = new RouteServer(ctx, { hub, actions }, { chunkKB: 512 })
 
 function makeRes() {
-  const res = { status: 0, headers: null, body: '', writableEnded: false }
+  const res = new EventEmitter()
+  res.status = 0; res.headers = null; res.body = ''; res.writableEnded = false
   res.writeHead = (status, headers) => { res.status = status; res.headers = headers }
-  res.end = (body) => { res.body += String(body); res.writableEnded = true }
+  res.write = (chunk) => { res.body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || ''); return true }
+  res.end = (body) => { if (body !== undefined) res.body += Buffer.isBuffer(body) ? body.toString('utf8') : String(body); res.writableEnded = true; res.emit('finish') }
   return res
 }
 async function call(method, route, body) {
@@ -107,6 +116,12 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
     check('GET ensure-file returns local path (pulling when missing)', r.status === 200 && r.json.ok === true && r.json.rel === '发送的文件/a.txt' && r.json.path === 'C:\\room\\发送的文件/a.txt' && lastCall()[0] === 'ensureRoomFile', JSON.stringify(r.json))
     r = await call('GET', '/ai-room-ui/ensure-file?roomId=KXANSWSAQ4')
     check('GET ensure-file missing path is 400', r.status === 400, JSON.stringify(r.json))
+    // room-raw：图片按需拉取后以正确 MIME 流式返回（DSH 房间聊天的远端图片显示依赖它）
+    const rawReq = Readable.from([], { objectMode: false }); rawReq.method = 'GET'; rawReq.url = '/ai-room-ui/room-raw?roomId=KXANSWSAQ4&path=room-raw.png'
+    const rawRes = makeRes()
+    await server.handleUi(rawReq, rawRes)
+    await new Promise(resolve => setTimeout(resolve, 60))
+    check('GET room-raw streams pulled image bytes with MIME', rawRes.status === 200 && String(rawRes.headers?.['Content-Type'] || '').startsWith('image/png') && rawRes.body.includes('PNG') && lastCall()[0] === 'ensureRoomFile', rawRes.status + ' ' + JSON.stringify(rawRes.headers) + ' body=' + rawRes.body.slice(0, 20))
 
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456', name: '绘画' })
 check('POST create passes room name + random room id + password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456' && lastCall()[1].name === '绘画', JSON.stringify(lastCall()))

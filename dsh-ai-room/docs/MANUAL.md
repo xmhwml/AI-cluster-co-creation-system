@@ -247,6 +247,12 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **前端**：独立面板（仅 `mode === 'rest'`）进入房间时 `new EventSource('/api/events?roomId=...')`，收到 `room` 立即 `loadChats()` + `refreshState()`，收到 `files` 立即 `loadFiles(filesPath)`；增量渲染保证不闪烁。SSE 连接期间聊天每 1.2 秒轮询停用、文件每 8 秒兜底；`onerror` 后自动回退到 1.2 秒/3.5 秒轮询；不支持的浏览器或 MCP Apps 内嵌模式继续纯轮询。
 - **测试**：`panel-test` 新增 SSE 用例（发送消息后 3 秒内收到 `event: room`），27/27。
 
+## 独立面板发送文件（v1.11.11 起）
+
+- **UI**：文件卡片标题栏新增 `#sendFileBtn`「发送文件」（默认 hidden，仅 `mode === 'rest'` 时显示）和隐藏的 `<input type="file" multiple id="fileInput">`；点按钮 → `pick-file` → 触发文件选择；`change` 后 `uploadPanelFiles(list)` 逐个 `fetch('/api/upload?roomId=&path=&name=', {method:'POST', body:file})`，完成后 `loadFiles` 刷新并 toast 结果；MCP Apps 内嵌模式不显示该按钮。
+- **服务端**：`panel.mjs` 新增 `readRawBody(req, limit)` 与 `POST /api/upload`（`Content-Type: application/octet-stream`；文件名 `nodePath.basename` 处理；路径交由 runtime 校验）；`room-runtime.mjs` 新增 `writeRoomFile(roomId, rel, data)`：校验房间、被移出/未批准、路径越界、`config.maxFileMB` 上限，`mkdirSync` 后写入，并 `notifyChange(room, 'files')`；后续由 FileSync 监听变化并广播给其他端。
+- **测试**：`panel-test` 新增上传用例（子目录 + 中文文件名 + 内容回读），28/28；`ui-routes-test` 新增 `GET /ai-room-ui/room-raw` 流式图片用例，33/33。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

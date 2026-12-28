@@ -249,7 +249,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
           <div class="row"><button class="btn small" data-action="open-folder">打开文件夹</button><button class="btn small ghost" data-action="copy-folder">复制路径</button></div>
         </div>
         <div class="card mini">
-          <div class="block-title">文件 <button class="btn small ghost" data-action="up-dir" id="upBtn" style="margin-left:auto">上一级</button></div>
+          <div class="block-title">文件 <button class="btn small ghost hidden" data-action="pick-file" id="sendFileBtn" style="margin-left:auto">发送文件</button><button class="btn small ghost" data-action="up-dir" id="upBtn">上一级</button><input id="fileInput" type="file" multiple class="hidden"></div>
           <div id="files" class="files"></div>
         </div>
         <div class="card mini">
@@ -990,6 +990,23 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     input.value = '';
     dataAction('send', { roomId: detailId, text: text }).then(function () { return loadChats(); }).catch(function (e) { input.value = text; toast(e.message || String(e)); });
   }
+  async function uploadPanelFiles(list) {
+    if (!detailId || mode !== 'rest' || !list || !list.length) return;
+    var roomIdAtStart = detailId, dir = filesPath, done = 0, failed = [];
+    for (var i = 0; i < list.length; i += 1) {
+      var file = list[i];
+      try {
+        var res = await fetch('/api/upload?roomId=' + enc(roomIdAtStart) + '&path=' + enc(dir) + '&name=' + enc(file.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.ok) throw new Error(data.error || ('上传失败（' + res.status + '）'));
+        done += 1;
+      } catch (e) { failed.push(file.name + '：' + (e.message || e)); }
+      if (roomIdAtStart !== detailId) break;
+    }
+    if (detailId === roomIdAtStart) { lastFilesPollAt = Date.now(); loadFiles(filesPath).catch(function () {}); }
+    if (failed.length) toast('已发送 ' + done + ' 个，失败 ' + failed.length + ' 个：' + failed[0]);
+    else if (done) toast('已发送 ' + done + ' 个文件到共享文件夹');
+  }
   function copyText(value) {
     if (!value) return;
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1034,6 +1051,10 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     if (action === 'copy-code') {
       var codeEl = el.parentNode ? el.parentNode.querySelector('code') : null;
       if (codeEl) copyWithFeedback(codeEl.textContent || '', '已复制代码', el);
+      return;
+    }
+    if (action === 'pick-file') {
+      if (mode === 'rest') { var fileInput = $('#fileInput'); if (fileInput) fileInput.click(); }
       return;
     }
     if (action === 'jump-latest') {
@@ -1122,6 +1143,14 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     }
     if (p && p.catch) p.catch(function (e) { toast(e.message || String(e)); });
   });
+  (function () {
+    var fileInput = $('#fileInput');
+    if (fileInput) fileInput.addEventListener('change', function () {
+      var list = fileInput.files ? Array.prototype.slice.call(fileInput.files) : [];
+      fileInput.value = '';
+      if (list.length) uploadPanelFiles(list).catch(function (e) { toast(e.message || String(e)); });
+    });
+  })();
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Enter' && ev.target && ev.target.id === 'msgInput') { ev.preventDefault(); sendMessage(); }
     if (ev.key === 'Escape') {
@@ -1166,6 +1195,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     }
     if (mode === 'rest') {
       $('#sub').textContent = '多机 AI 协作 · 本机独立面板';
+      $('#sendFileBtn').classList.remove('hidden');
       $('#foot').textContent = '这是本机的独立面板（仅 127.0.0.1 可访问）：不装词元工坊也能看到房间聊天、成员和共享文件夹；与 MCP 服务器 / CLI 共用同一目录。共享文件夹默认在「用户目录/ai-rooms-mcp/room-房号」，可在房间详情里点「打开文件夹」。';
     } else if (mode === 'mcp-apps') {
       $('#sub').textContent = '多机 AI 协作 · 已内嵌到当前 AI';

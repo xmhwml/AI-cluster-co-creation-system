@@ -85,6 +85,12 @@ try {
   const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')
   check('files list shows shared file with size/mtime', files.ok === true && files.entries.some(e => e.name === 'hello.txt' && Number(e.size) > 0 && Number(e.mtimeMs) > 0), JSON.stringify(files))
   check('file preview reads shared file', read.ok === true && read.content === '你好，共享文件', JSON.stringify(read))
+  // 面板发送文件：POST /api/upload 写入共享文件夹（自动建目录），并能被房间文件接口读到
+  const upName = '发给房主的文件.txt', upBody = '来自独立面板的文件'
+  const upRes = await fetch(base + '/api/upload?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent('上传') + '&name=' + encodeURIComponent(upName), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: Buffer.from(upBody, 'utf8') })
+  const upJson = await upRes.json()
+  const upRead = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent('上传/' + upName))
+  check('upload writes new file into shared folder (creates subdir)', upRes.status === 200 && upJson.ok === true && upJson.path === '上传/' + upName && upJson.size === Buffer.byteLength(upBody) && upRead.ok === true && upRead.content === upBody, JSON.stringify(upJson))
   // 聊天里的图片/文件：/api/raw 原样返回图片字节（带正确 MIME），路径越界被拒绝
   const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
   nodeFs.writeFileSync(nodePath.join(folder, 'pic.png'), pngBytes)

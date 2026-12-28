@@ -45,6 +45,21 @@ function readBody(req) {
     req.on('error', () => resolve({}))
   })
 }
+function readRawBody(req, limitBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let failed = false
+    req.on('data', chunk => {
+      if (failed) return
+      size += chunk.length
+      if (size > limitBytes) { failed = true; reject(new Error('文件超过大小限制')); try { req.destroy() } catch { /* ignore */ } ; return }
+      chunks.push(chunk)
+    })
+    req.on('end', () => { if (!failed) resolve(Buffer.concat(chunks)) })
+    req.on('error', error => { if (!failed) { failed = true; reject(error) } })
+  })
+}
 function openWithSystem(target) {
   try {
     const child = process.platform === 'win32'
@@ -128,6 +143,21 @@ const server = nodeHttp.createServer(async (req, res) => {
       return
     }
     if (req.method === 'POST' && p.startsWith('/api/')) {
+      if (p === '/api/upload') {
+        const roomId = String(url.searchParams.get('roomId') || '')
+        const dir = String(url.searchParams.get('path') || '')
+        const rawName = String(url.searchParams.get('name') || '')
+        const name = nodePath.basename(rawName.replace(/\\/g, '/'))
+        if (!roomId || !name || name === '.' || name === '..') return send(res, 400, { ok: false, error: '缺少房间或文件名' })
+        try {
+          const data = await readRawBody(req, (runtime.config.maxFileMB || 64) * 1024 * 1024)
+          const rel = dir ? nodePath.join(dir, name) : name
+          const saved = runtime.writeRoomFile(roomId, rel, data)
+          return send(res, 200, { ok: true, path: rel.replace(/\\/g, '/'), size: saved.size })
+        } catch (error) {
+          return send(res, 400, { ok: false, error: String(error?.message || error) })
+        }
+      }
       const body = await readBody(req)
       const action = p.slice('/api/'.length)
       const roomId = String(body.roomId || '')

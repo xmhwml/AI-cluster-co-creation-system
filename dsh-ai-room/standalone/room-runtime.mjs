@@ -419,6 +419,24 @@ export function createRuntime(options = {}) {
       if (!stat.isFile()) throw new Error('不是文件')
       return { abs, size: stat.size }
     },
+    /** 面板发送文件：写入共享文件夹（自动建子目录），并通知本地文件变化由 FileSync 广播给其他端。 */
+    writeRoomFile(roomId, rel, data) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (room.kicked) throw new Error('已被房主移出房间')
+      if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发送文件')
+      const fs = require0('node:fs')
+      const root = nodePath.resolve(room.folder)
+      const abs = nodePath.resolve(root, String(rel || ''))
+      if (abs === root || !abs.toLowerCase().startsWith(root.toLowerCase() + nodePath.sep.toLowerCase())) throw new Error('路径越界')
+      const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data || '')
+      const limit = (config.maxFileMB || 64) * 1024 * 1024
+      if (buffer.length > limit) throw new Error('文件超过 ' + (config.maxFileMB || 64) + ' MB 限制')
+      fs.mkdirSync(nodePath.dirname(abs), { recursive: true })
+      fs.writeFileSync(abs, buffer)
+      notifyChange(room, 'files')
+      return runtime.resolveFile(roomId, rel)
+    },
     /** 本机还没有该文件时，按需经中继向对方分块拉取（只拉用户/界面真正要打开的文件）。 */
     async pullFile(roomId, rel) {
       const room = runtime.getRoom(roomId)
