@@ -260,6 +260,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - CSS 新增 `.room-main { flex:1; min-width:0 }`、`.room-last*`；解决长路径/长预览把右侧箭头挤出去的问题。
 - 测试：`panel-test` 新增 lastMessage 断言，29/29。
 
+## 全局 SSE 与未读提示（v1.11.13 起）
+
+- 独立面板 `openEvents()` 改为**全局单条** `new EventSource('/api/events')`（boot 末尾启动一次；不再在 `openRoom`/`closeDetail` 重连）；`room` 事件按 `info.roomId` 分派：当前房间才 `markRoomSeen` + `loadChats`，其他房间只 `refreshState` 更新首页卡片；`files` 事件只刷新当前房间文件。
+- 未读：`localStorage['lx-room-seen-v1']` 保存每个房间的已读时间；`roomUnread(r)` 比较 `lastMessage.ts`；首次无记录时把已有历史初始化为已读（不凭空出现未读点），进入房间即 `markRoomSeen`，离开时再标记一次；首页 `.room-card.unread` 显示 `.unread-dot` 并加粗预览。
+- 首页现在也能通过 SSE 即时更新最近消息/未读点；房间内 SSE 轮询兜底策略不变。
+- 测试：`panel-test` 页面字符串断言新增全局 SSE + unread-dot（29/29 总数不变）。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

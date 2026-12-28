@@ -57,6 +57,9 @@ html[data-theme="light"] .hero { background:linear-gradient(140deg,#ffffff,#eef0
 .room-last { display:flex; align-items:baseline; gap:8px; margin-top:5px; font-size:11.5px; color:var(--text); opacity:.86; min-width:0; }
 .room-last-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .room-last-time { margin-left:auto; flex:none; color:var(--muted); font-size:10.5px; }
+.room-card.unread { border-color:#4f4a9d; }
+.unread-dot { display:inline-block; width:6px; height:6px; margin-left:6px; border-radius:50%; background:var(--accent); vertical-align:middle; box-shadow:0 0 0 2px rgba(139,127,242,.18); }
+.room-card.unread .room-last-text { font-weight:600; color:var(--text); }
 .tag { display:inline-block; background:var(--card2); border:1px solid var(--line); color:var(--muted); border-radius:20px; padding:1px 8px; font-size:10.5px; }
 .tag.accent { background:#2c2762; border-color:#443d8f; color:#c3bbff; }
 .tag.warn { background:#33291a; border-color:#5a4522; color:#efc27a; }
@@ -290,6 +293,16 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   var detailId = null, chats = [], filesPath = '';
   var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, filesReq = 0, lastFilesPollAt = 0;
   var detailEvents = null, eventsConnected = false;
+  var SEEN_KEY = 'lx-room-seen-v1';
+  var seenRooms = {};
+  var seenInitialized = false;
+  try {
+    var seenRaw = localStorage.getItem(SEEN_KEY);
+    if (seenRaw !== null) { seenRooms = JSON.parse(seenRaw) || {}; seenInitialized = true; }
+  } catch (e) { /* localStorage 不可用时仅本次运行有效 */ }
+  function saveSeenRooms() { try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenRooms)); } catch (e) { /* ignore */ } }
+  function markRoomSeen(roomId) { if (!roomId) return; seenRooms[roomId] = Date.now(); saveSeenRooms(); }
+  function roomUnread(r) { return !!(r && r.lastMessage && Number(r.lastMessage.ts) > (Number(seenRooms[r.roomId]) || 0)); }
   var mode = 'boot';
   var hostCtx = null;
   var toastTimer = null;
@@ -780,6 +793,10 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function refreshState() {
     return dataState().then(function (data) {
         state = { rooms: (data && data.rooms) || [], memberId: (data && data.memberId) || '', memberName: (data && data.memberName) || '', version: (data && data.version) || '', autoUpdate: (data && data.autoUpdate) || null };
+      if (!seenInitialized) {
+        (state.rooms || []).forEach(function (r) { seenRooms[r.roomId] = r.lastMessage ? Number(r.lastMessage.ts) || 0 : Date.now(); });
+        seenInitialized = true; saveSeenRooms();
+      }
       $('#myName').textContent = state.memberName || '—';
       renderRooms();
       if (detailId) { if (!roomOf(detailId)) closeDetail(); else renderDetailMeta(); }
@@ -800,7 +817,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     });
     var sig = rooms.length + '|' + JSON.stringify(rooms.map(function (r) {
       return [r.roomId, r.name, r.isOwner, r.approved, r.kicked, r.relay, (r.members || []).length, (r.pending || []).length, r.quotaOk,
-        r.lastMessage ? [r.lastMessage.ts, r.lastMessage.text, r.lastMessage.from && r.lastMessage.from.name] : null];
+        r.lastMessage ? [r.lastMessage.ts, r.lastMessage.text, r.lastMessage.from && r.lastMessage.from.name] : null, roomUnread(r)];
     }));
     if (roomsSig === sig && box.children.length) return;
     roomsSig = sig;
@@ -821,7 +838,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
         var who = r.lastMessage.from && r.lastMessage.from.name ? r.lastMessage.from.name + '：' : '';
         lastHtml = '<div class="room-last"><span class="room-last-text">' + esc(who + line) + '</span><span class="room-last-time">' + esc(fmtRoomWhen(r.lastMessage.ts)) + '</span></div>';
       }
-      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-name">' + esc(r.name || '未命名房间') + '</div><div class="room-id">房号 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div>' + lastHtml + '<div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
+      return '<div class="room-card' + (roomUnread(r) ? ' unread' : '') + '" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-name">' + esc(r.name || '未命名房间') + (roomUnread(r) ? '<span class="unread-dot" title="有新消息"></span>' : '') + '</div><div class="room-id">房号 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div>' + lastHtml + '<div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
     }).join('');
   }
   function renderDetailMeta() {
@@ -970,41 +987,48 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     if (detailEvents) { try { detailEvents.close(); } catch (e) { /* already closed */ } detailEvents = null; }
     eventsConnected = false;
   }
-  function openEvents(roomId) {
-    closeEvents();
-    if (mode !== 'rest' || typeof EventSource === 'undefined' || !roomId) return;
+  // 全局只保持一条 SSE：首页实时刷新房间卡（最近消息/未读），房间内实时刷新聊天与文件。
+  function openEvents() {
+    if (detailEvents || mode !== 'rest' || typeof EventSource === 'undefined') return;
     try {
-      var es = new EventSource('/api/events?roomId=' + enc(roomId));
+      var es = new EventSource('/api/events');
       detailEvents = es;
-      es.onopen = function () { eventsConnected = true; };
-      es.onerror = function () { eventsConnected = false; };
-      es.addEventListener('room', function () {
-        if (!detailId || detailId !== roomId) return;
+      es.onopen = function () {
         eventsConnected = true;
-        loadChats().catch(function () {});
+        refreshState();
+        if (detailId) { loadChats().catch(function () {}); loadFiles(filesPath).catch(function () {}); }
+      };
+      es.onerror = function () { eventsConnected = false; };
+      es.addEventListener('room', function (ev) {
+        eventsConnected = true;
+        var info = {}; try { info = JSON.parse(ev.data || '{}'); } catch (e) { /* ignore */ }
+        if (detailId && info.roomId && info.roomId === detailId) {
+          markRoomSeen(info.roomId);
+          loadChats().catch(function () {});
+        }
         refreshState();
       });
-      es.addEventListener('files', function () {
-        if (!detailId || detailId !== roomId) return;
-        loadFiles(filesPath).catch(function () {});
+      es.addEventListener('files', function (ev) {
+        var info = {}; try { info = JSON.parse(ev.data || '{}'); } catch (e) { /* ignore */ }
+        if (detailId && info.roomId && info.roomId === detailId) loadFiles(filesPath).catch(function () {});
       });
     } catch (e) { /* 浏览器不支持 SSE 时继续用轮询 */ }
   }
   function openRoom(id) {
     detailId = id; chats = []; filesPath = '';
+    markRoomSeen(id);
     chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
     $('#home').classList.add('hidden'); $('#roomView').classList.remove('hidden');
     renderDetailMeta();
     $('#chats').innerHTML = '<div class="empty small">加载中…</div>';
     $('#files').innerHTML = '<div class="empty small">加载中…</div>';
     var jumpBtn = $('#jumpLatest'); if (jumpBtn) jumpBtn.classList.add('hidden');
-    openEvents(id);
     refreshDetail();
   }
   function closeDetail() {
+    markRoomSeen(detailId);
     detailId = null; filesPath = '';
     chats = []; chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
-    closeEvents();
     $('#roomView').classList.add('hidden'); $('#home').classList.remove('hidden');
     refreshState();
   }
@@ -1246,6 +1270,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       $('#foot').textContent = $('#foot').textContent + suffix;
     }
     startPolling();
+    openEvents();
   })();
 })();
 </script>
