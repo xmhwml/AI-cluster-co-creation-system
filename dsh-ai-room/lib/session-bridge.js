@@ -284,7 +284,6 @@ export class SessionBridge {
         if (frame?.type !== 'event') continue
         const event = frame.event
         if (!event || typeof event.type !== 'string') continue
-        this.notifySessionChange(room, sessionId, 'chat')
         if (event.type === 'turn/start') { this.noteTurnStart(sessionId, event.time); continue }
         if (event.type === 'turn/end') {
           this.noteTurnEnd(sessionId)
@@ -292,6 +291,7 @@ export class SessionBridge {
           continue
         }
         if (event.type === 'user/message') {
+          this.notifySessionChange(room, sessionId, 'chat')
           const rawText = textOf(event.data)
           const attachments = attachmentsOf(event.data)
           // 运行时上下文注入（system-reminder/技能表/记忆等）不入房。
@@ -328,6 +328,7 @@ export class SessionBridge {
           })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
         } else if (event.type === 'assistant/message') {
+          this.notifySessionChange(room, sessionId, 'chat')
           const text = assistantTextOf(event.data)
           const thinking = assistantThinkingOf(event.data)
           if (!text) continue
