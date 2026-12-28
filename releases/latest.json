@@ -1,9 +1,9 @@
 {
   "name": "dsh-ai-room",
-  "version": "1.11.13",
-  "publishedAt": "2026-12-28T11:33:36.000Z",
-  "tgz": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.13/releases/dsh-ai-room-1.11.13.tgz",
-  "zip": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.13/releases/dsh-ai-room-1.11.13.zip",
-  "registry": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.13/npm/",
-  "commit": "df9225af82d775fd48088001d684af33a2580891"
+  "version": "1.11.14",
+  "publishedAt": "2026-12-28T11:42:17.000Z",
+  "tgz": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.14/releases/dsh-ai-room-1.11.14.tgz",
+  "zip": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.14/releases/dsh-ai-room-1.11.14.zip",
+  "registry": "https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@v1.11.14/npm/",
+  "commit": "63ad73bae2165df9f7fb0f2e44db481c92d32620"
 }
