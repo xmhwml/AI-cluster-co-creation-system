@@ -64,7 +64,7 @@ try {
   nodeFs.writeFileSync(nodePath.join(folder, 'hello.txt'), '你好，共享文件', 'utf8')
   const files = await get('/api/files?roomId=' + encodeURIComponent(roomId))
   const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')
-  check('files list shows shared file', files.ok === true && files.entries.some(e => e.name === 'hello.txt'), JSON.stringify(files))
+  check('files list shows shared file with size/mtime', files.ok === true && files.entries.some(e => e.name === 'hello.txt' && Number(e.size) > 0 && Number(e.mtimeMs) > 0), JSON.stringify(files))
   check('file preview reads shared file', read.ok === true && read.content === '你好，共享文件', JSON.stringify(read))
   // 聊天里的图片/文件：/api/raw 原样返回图片字节（带正确 MIME），路径越界被拒绝
   const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')

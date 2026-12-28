@@ -233,6 +233,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **DSH 房间对话**：`fetchChat` 对消息做轻量签名，内容未变不 setState；轮询 1.5 秒；`loadState` 对 room 做 JSON 比较只在变化时更新。
 - **DSH 图片按需拉取**：新增 `GET /ai-room-ui/room-raw?roomId=&path=`（走 `ensureRoomFile` 先按需拉取，再以正确 MIME 流式返回）；RoomFrame 的 Markdown 图片/灯箱预览改用它，因此对方发来/加入前的图片也能显示。
 
+## 面板细节（v1.11.9 起）
+
+- **回到最新**：独立面板聊天区新增 `#jumpLatest` 悬浮按钮「↓ 新消息」；当用户向上滚动离开底部且已有消息时显示，点击滚到底部（立即），滚回底部自动隐藏。`renderChats` 在每次增量渲染后调用 `updateJumpBtn`。
+- **日期分隔**：`chatDayLabel` 与 DSH 原生一致：今天/昨天/×月×日（跨年带年份）。
+- **Markdown 增强**：`- [x]` / `- [ ]` 任务列表渲染为禁用的复选框；裸 `https?://` 链接自动变成新窗口链接；`[label](url "title")` 解析时剥离 title；任务项 CSS 去掉列表圆点。
+- **文件元数据**：`runtime.listFiles` 返回每项 `size`/`mtimeMs`（目录排前、按中文名排序），`listFilesWithRemote` 合并时保留本地 size/mtime，远程独有文件带 `size`/`mtimeMs`/`remote:true`；面板列表显示大小（`fmtFileSize`），悬停 title 显示本机/对方与修改时间；`.files` 最大高度 130px → 180px。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

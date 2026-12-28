@@ -358,9 +358,16 @@ export function createRuntime(options = {}) {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
       const fs = require0('node:fs')
-      const abs = nodePath.resolve(room.folder, rel)
-      if (!abs.startsWith(nodePath.resolve(room.folder))) throw new Error('路径越界')
-      return fs.readdirSync(abs, { withFileTypes: true }).map(e => ({ name: e.name, dir: e.isDirectory() }))
+      const root = nodePath.resolve(room.folder)
+      const abs = nodePath.resolve(root, String(rel || ''))
+      if (abs !== root && !abs.toLowerCase().startsWith(root.toLowerCase() + nodePath.sep.toLowerCase())) throw new Error('路径越界')
+      return fs.readdirSync(abs, { withFileTypes: true }).map(e => {
+        const p = nodePath.join(abs, e.name)
+        const dir = e.isDirectory()
+        let stat = null
+        try { stat = fs.statSync(p) } catch { /* raced deletion */ }
+        return { name: e.name, dir, ...(stat && !dir ? { size: stat.size, mtimeMs: stat.mtimeMs } : {}) }
+      }).sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || a.name.localeCompare(b.name, 'zh-Hans-CN'))
     },
     readFile(roomId, rel) {
       const room = runtime.getRoom(roomId)
@@ -446,7 +453,12 @@ export function createRuntime(options = {}) {
       const dir = String(rel || '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
       const prefix = dir ? dir + '/' : ''
       const merged = new Map()
-      for (const entry of local) merged.set(entry.name, { name: entry.name, dir: entry.dir === true })
+      for (const entry of local) {
+        const item = { name: entry.name, dir: entry.dir === true }
+        if (entry.size != null) item.size = Number(entry.size) || 0
+        if (entry.mtimeMs != null) item.mtimeMs = Number(entry.mtimeMs) || 0
+        merged.set(entry.name, item)
+      }
       for (const file of remote) {
         const relPath = String(file.path || '').replaceAll('\\', '/')
         if (!relPath.startsWith(prefix)) continue
@@ -457,7 +469,7 @@ export function createRuntime(options = {}) {
         if (!name) continue
         const isDir = parts.length > 1
         const before = merged.get(name)
-        if (!before) merged.set(name, { name, dir: isDir, remote: true, ...(isDir ? {} : { size: Number(file.size) || 0 }) })
+        if (!before) merged.set(name, { name, dir: isDir, remote: true, ...(isDir ? {} : { size: Number(file.size) || 0, mtimeMs: Number(file.mtimeMs) || 0 }) })
         else if (isDir && !before.dir) merged.set(name, { ...before, dir: true })
       }
       return [...merged.values()].sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || a.name.localeCompare(b.name, 'zh-Hans-CN'))
