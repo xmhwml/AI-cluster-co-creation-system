@@ -49,10 +49,14 @@ html[data-theme="light"] .hero { background:linear-gradient(140deg,#ffffff,#eef0
 .rooms { display:flex; flex-direction:column; gap:8px; }
 .room-card { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:11px; padding:10px 13px; cursor:pointer; }
 .room-card:hover { border-color:#4f4a9d; }
+.room-main { flex:1; min-width:0; }
   .room-name { font-size:13.5px; font-weight:600; }
   .room-id { font-size:11.5px; color:var(--muted); font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .room-folder { color:var(--muted); font-size:11px; margin-top:4px; word-break:break-all; }
 .room-tags { display:flex; gap:5px; margin-top:6px; flex-wrap:wrap; }
+.room-last { display:flex; align-items:baseline; gap:8px; margin-top:5px; font-size:11.5px; color:var(--text); opacity:.86; min-width:0; }
+.room-last-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.room-last-time { margin-left:auto; flex:none; color:var(--muted); font-size:10.5px; }
 .tag { display:inline-block; background:var(--card2); border:1px solid var(--line); color:var(--muted); border-radius:20px; padding:1px 8px; font-size:10.5px; }
 .tag.accent { background:#2c2762; border-color:#443d8f; color:#c3bbff; }
 .tag.warn { background:#33291a; border-color:#5a4522; color:#efc27a; }
@@ -781,10 +785,22 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       if (detailId) { if (!roomOf(detailId)) closeDetail(); else renderDetailMeta(); }
     }).catch(function () {});
   }
+  function fmtRoomWhen(ts) {
+    var t = Number(ts) || 0; if (!t) return '';
+    var d = new Date(t), now = new Date();
+    var same = function (a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
+    if (same(d, now)) return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    if (same(d, new Date(now.getTime() - 86400000))) return '昨天';
+    return (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
   function renderRooms() {
-    var box = $('#rooms'), rooms = state.rooms || [];
+    var box = $('#rooms'), rooms = (state.rooms || []).slice().sort(function (a, b) {
+      var at = a.lastMessage ? Number(a.lastMessage.ts) || 0 : 0, bt = b.lastMessage ? Number(b.lastMessage.ts) || 0 : 0;
+      return bt - at || (b.isOwner ? 1 : 0) - (a.isOwner ? 1 : 0);
+    });
     var sig = rooms.length + '|' + JSON.stringify(rooms.map(function (r) {
-      return [r.roomId, r.name, r.isOwner, r.approved, r.kicked, r.relay, (r.members || []).length, (r.pending || []).length, r.quotaOk];
+      return [r.roomId, r.name, r.isOwner, r.approved, r.kicked, r.relay, (r.members || []).length, (r.pending || []).length, r.quotaOk,
+        r.lastMessage ? [r.lastMessage.ts, r.lastMessage.text, r.lastMessage.from && r.lastMessage.from.name] : null];
     }));
     if (roomsSig === sig && box.children.length) return;
     roomsSig = sig;
@@ -798,7 +814,14 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       if (r.pending && r.pending.length) tags.push('<span class="tag warn">待审批 ' + r.pending.length + '</span>');
       tags.push('<span class="tag">成员 ' + ((r.members || []).length) + '</span>');
       tags.push('<span class="tag">' + (r.relay ? '公网中继' : '中继连接中') + '</span>');
-      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-name">' + esc(r.name || '未命名房间') + '</div><div class="room-id">房号 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div><div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
+      var lastHtml = '';
+      if (r.lastMessage && r.lastMessage.text) {
+        var line = String(r.lastMessage.text).replace(/\s+/g, ' ').trim();
+        if (line.length > 72) line = line.slice(0, 72) + '…';
+        var who = r.lastMessage.from && r.lastMessage.from.name ? r.lastMessage.from.name + '：' : '';
+        lastHtml = '<div class="room-last"><span class="room-last-text">' + esc(who + line) + '</span><span class="room-last-time">' + esc(fmtRoomWhen(r.lastMessage.ts)) + '</span></div>';
+      }
+      return '<div class="room-card" data-action="open-room" data-room="' + esc(r.roomId) + '"><div class="room-main"><div class="room-name">' + esc(r.name || '未命名房间') + '</div><div class="room-id">房号 ' + esc(r.roomId) + '</div><div class="room-folder">' + esc(r.sharedFolder) + '</div>' + lastHtml + '<div class="room-tags">' + tags.join('') + '</div></div><div class="chev">›</div></div>';
     }).join('');
   }
   function renderDetailMeta() {

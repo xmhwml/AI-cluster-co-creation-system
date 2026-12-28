@@ -373,10 +373,22 @@ export function createRuntime(options = {}) {
       if (!room) throw new Error('房间不存在')
       return hub.readChats(room, max, before)
     },
-    get config() { return config },
-    status() {
-      return hub.listRooms().map(room => hub.roomView(room))
-    },
+  get config() { return config },
+  status() {
+    return hub.listRooms().map(room => {
+      const view = hub.roomView(room)
+      // 房间重启后内存 ring 为空，从持久化日志取最近一条聊天（readChats 有 mtime 缓存，轮询成本很低）。
+      let last = null
+      try { const chats = hub.readChats(room, 1, 0); last = chats.length ? chats[chats.length - 1] : null } catch { /* 日志不可读时不做预览 */ }
+      return {
+        ...view,
+        lastMessage: last ? {
+          text: String(last.text == null ? '' : last.text), ts: Number(last.ts) || 0,
+          from: last.from ? { id: last.from.id || '', name: last.from.name || '', kind: last.from.kind || '' } : null,
+        } : null,
+      }
+    })
+  },
     invite(roomId) {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')

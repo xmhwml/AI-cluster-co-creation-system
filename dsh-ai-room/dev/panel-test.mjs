@@ -54,6 +54,9 @@ try {
   await sleep(300)
   const chats = await get('/api/chats?roomId=' + encodeURIComponent(roomId))
   check('send + chats through panel', sent.ok === true && chats.messages.some(m => m.text === '面板里发的消息'), JSON.stringify(chats).slice(0, 200))
+  const stateLast = await get('/api/state')
+  const lastPreview = stateLast.rooms.find(r => r.roomId === roomId)?.lastMessage
+  check('state exposes last message preview for room cards', lastPreview?.text === '面板里发的消息' && lastPreview?.from?.name === 'PanelAI' && Number(lastPreview?.ts) > 0, JSON.stringify(lastPreview))
   // SSE 实时推送：面板建立 /api/events 连接后，发消息立即收到 room 事件（面板即时刷新，轮询仅兜底）。
   let sseOk = false, sseBody = ''
   const sseRes = await fetch(base + '/api/events?roomId=' + encodeURIComponent(roomId))

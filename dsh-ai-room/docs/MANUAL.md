@@ -253,6 +253,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **服务端**：`panel.mjs` 新增 `readRawBody(req, limit)` 与 `POST /api/upload`（`Content-Type: application/octet-stream`；文件名 `nodePath.basename` 处理；路径交由 runtime 校验）；`room-runtime.mjs` 新增 `writeRoomFile(roomId, rel, data)`：校验房间、被移出/未批准、路径越界、`config.maxFileMB` 上限，`mkdirSync` 后写入，并 `notifyChange(room, 'files')`；后续由 FileSync 监听变化并广播给其他端。
 - **测试**：`panel-test` 新增上传用例（子目录 + 中文文件名 + 内容回读），28/28；`ui-routes-test` 新增 `GET /ai-room-ui/room-raw` 流式图片用例，33/33。
 
+## 房间列表最近消息（v1.11.12 起）
+
+- `runtime.status()` 的每个房间新增 `lastMessage: { text, ts, from: { id, name, kind } }`，通过 `hub.readChats(room, 1, 0)`（带 mtime/size 缓存，重启后也能从 room-log.jsonl 读出）取最近一条聊天；无消息为 `null`。
+- 独立面板 `renderRooms` 用 `.room-last` 渲染「姓名：内容…」+ `fmtRoomWhen`（今天 HH:mm / 昨天 / ×月×日），最长 72 字单行省略；房间按 `lastMessage.ts` 倒序、无消息时房主优先；签名比较包含 lastMessage，预览变化才更新卡片。
+- CSS 新增 `.room-main { flex:1; min-width:0 }`、`.room-last*`；解决长路径/长预览把右侧箭头挤出去的问题。
+- 测试：`panel-test` 新增 lastMessage 断言，29/29。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。
