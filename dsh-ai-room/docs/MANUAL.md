@@ -225,6 +225,14 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **用户发送的附件**：`followStream` 用 `attachmentsOf()` 从 DSH `user/message` 的 `file`/`image` 内容块提取附件引用；`saveUserAttachments` 通过宿主 `attachments` 服务（`fileHostPath` / `readFileStream` / `readImage`）复制到 `<共享文件夹>/发送的文件/<文件名>`（同名不同内容自动带附件 id 短哈希），并追加 `[文件名](<相对路径>)` 或 `![图片](<相对路径>)` 到房间消息文本；`readSessionChat` 读取本地对话时也补上同样链接。用户发的文件因此进入共享文件夹、随文件同步广播，对方可在聊天里点开/显示图片，也能在文件列表下载。
 - **限制**：单文件下载受 `maxFileMB`（默认 64MB）限制；远程列表最多 1000 个文件；附件复制失败只记日志，不阻塞房间消息与 AI 回复。
 
+## 独立面板原生化与流畅度（v1.11.8 起）
+
+- **Markdown 原生渲染**：独立面板新增轻量无依赖 Markdown 渲染器（`mdBlocks` / `mdInline` / `mdCodeInline`）：标题、粗体/斜体/删除线、有序/无序列表、表格、引用、分隔线、围栏代码块（带「复制」按钮）、行内代码、图片、Markdown 链接和裸 Windows 本地路径；所有文本先转义，XSS 安全。AI 消息无气泡无边框、用户消息靠右气泡、系统备注居中、日期分隔、悬停复制按钮；`thinkHtml` 思考过程仍为原生 ReasoningRow 风格。
+- **增量渲染**：`renderChats` 用消息 key/长度/时间/thinking 签名判断；历史未变不重绘、只追加新消息（保留滚动、已展开 `<details>`、图片不重载）；切换房间或历史变更才整体重绘。`renderRooms` / `renderDetailMeta` / `renderFiles` 也用签名跳过无变化重绘。加载/请求用递增 token 防旧响应覆盖新房间；首次进入房间显示「加载中…」占位。
+- **轮询**：独立面板聊天 1.2 秒增量轮询、文件 3.5 秒、状态 3 秒；`remoteFiles` 成功缓存 9 秒、失败 12 秒内退避并复用旧列表；减少远程文件列表等待。
+- **DSH 房间对话**：`fetchChat` 对消息做轻量签名，内容未变不 setState；轮询 1.5 秒；`loadState` 对 room 做 JSON 比较只在变化时更新。
+- **DSH 图片按需拉取**：新增 `GET /ai-room-ui/room-raw?roomId=&path=`（走 `ensureRoomFile` 先按需拉取，再以正确 MIME 流式返回）；RoomFrame 的 Markdown 图片/灯箱预览改用它，因此对方发来/加入前的图片也能显示。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

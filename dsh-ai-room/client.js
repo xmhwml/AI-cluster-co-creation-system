@@ -415,9 +415,18 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [atBottom, setAtBottom] = React.useState(true)
       const listRef = React.useRef(null)
       const scrollStateRef = React.useRef({ initialized: false })
+      // 共享文件夹里的图片走插件自己的 /room-raw：本机还没有时先按需从对方拉取（远端/加入前文件也能显示）。
+      const roomImageUrl = value => {
+        const abs = resolveRoomPath(roomFolder, value)
+        const norm = String(abs || '').replaceAll('\\', '/')
+        const folder = String(roomFolder || '').replaceAll('\\', '/').replace(/\/+$/, '')
+        const rel = roomId && folder && norm.toLowerCase().startsWith(folder.toLowerCase() + '/') ? norm.slice(folder.length + 1) : ''
+        if (rel) return API + '/room-raw?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent(rel)
+        return mediaUrlForPath(abs)
+      }
       const markdownFileImages = MarkdownDelegateProvider && MarkdownText ? {
         fileDrag: hostFileDrag || safeFileDrag,
-        resolve: path => mediaUrlForPath(resolveRoomPath(roomFolder, path)),
+        resolve: path => roomImageUrl(path),
         resourceAddress: path => (sessionId ? dshFileResourceAddress(sessionId, resolveRoomPath(roomFolder, path)) : undefined),
         labels: { open: '打开图片', loading: '加载中…', failed: '加载失败', dialog: '图片预览', close: '关闭' },
       } : undefined
@@ -431,7 +440,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         fileImages: markdownFileImages,
       } : null
       const markdownPathImages = MarkdownDelegateProvider && MarkdownText ? {
-        resolve: value => mediaUrlForPath(resolveRoomPath(roomFolder, value)),
+        resolve: value => roomImageUrl(value),
       } : undefined
       const markdownFileMentions = MarkdownDelegateProvider && MarkdownText ? {
         resolve: value => {
@@ -978,6 +987,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [isChatView, setIsChatView] = React.useState(true)
       const [sessionLive, setSessionLive] = React.useState(null)
       const [chatTick, setChatTick] = React.useState(0)
+      const lastChatSigRef = React.useRef('')
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -1013,29 +1023,49 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             if (cancelled) return
             const rows = st.rooms || []
             const found = rows.find(x => x.localSessionId === sessionId || (Array.isArray(x.sessions) && x.sessions.includes(sessionId)))
-            setMemberId(st.memberId || '')
-            setRoom(found || null)
+            const nextMember = st.memberId || '', nextRoom = found || null
+            setMemberId(previous => (previous === nextMember ? previous : nextMember))
+            setRoom(previous => {
+              if (previous === nextRoom) return previous
+              try { if (previous && nextRoom && JSON.stringify(previous) === JSON.stringify(nextRoom)) return previous } catch { /* 比较失败就更新 */ }
+              return nextRoom
+            })
           }).catch(() => {})
         }
         loadState()
-        const timer = setInterval(loadState, 4000)
+        const timer = setInterval(loadState, 3000)
         return () => { cancelled = true; clearInterval(timer) }
       }, [sessionId])
       // 只显示当前对话自己的记录（不加载整个房间的日志）。
       React.useEffect(() => {
         if (!room || !sessionId) return undefined
         let cancelled = false
+        lastChatSigRef.current = ''
         const fetchChat = () => {
           api('/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
             .then(v => {
               if (cancelled) return
-              setSessionLatest(v.messages || [])
+              const messages = Array.isArray(v.messages) ? v.messages : []
+              const last = messages[messages.length - 1] || {}
+              // 内容没变就不 setState：避免每轮轮询把整个房间对话重绘一遍（滚动/选区/图片都不闪）。
+              const sig = [
+                messages.length,
+                last.seq ?? last.id ?? '',
+                last.ts ?? '',
+                String(last.text || '').length,
+                String(last.thinking || '').length,
+                v.hasMore === true ? 1 : 0,
+                v.running === true ? 1 : 0,
+              ].join('|')
+              if (sig === lastChatSigRef.current) return
+              lastChatSigRef.current = sig
+              setSessionLatest(messages)
               setSessionHasMore(!!v.hasMore)
               setSessionRunning(v.running === true)
             }).catch(() => {})
         }
         fetchChat()
-        const timer = setInterval(fetchChat, 2500)
+        const timer = setInterval(fetchChat, 1500)
         return () => { cancelled = true; clearInterval(timer) }
       }, [room && room.roomId, sessionId, chatTick])
       // 生成中的实时思考/用时（原生「正在分析请求」+「深度求索中」）：轻量轮询，只在这个房间对话里跑。

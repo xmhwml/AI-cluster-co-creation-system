@@ -322,7 +322,7 @@ try {
   const mdNode = hostNodes.find(n => n.type === 'MarkdownTextFake')
   const delegateNode = hostNodes.find(n => n.type === 'MarkdownDelegateFake')
   const imageUrl = mdNode && mdNode.props.pathImages ? mdNode.props.pathImages.resolve('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\预览图.png') : ''
-  check('room AI image resolves via host file route', typeof imageUrl === 'string' && imageUrl.includes('/api/file?path=') && decodeURIComponent(imageUrl).includes('预览图.png'), String(imageUrl))
+  check('room AI image resolves via room-raw route (pullable for remote files)', typeof imageUrl === 'string' && imageUrl.includes('/ai-room-ui/room-raw?roomId=') && decodeURIComponent(imageUrl).includes('预览图.png'), String(imageUrl))
   check('room AI markdown gets openFile delegate for local file links', !!delegateNode && typeof delegateNode.props.openFile === 'function' && typeof delegateNode.props.openExternalLink === 'function', JSON.stringify(Object.keys(delegateNode?.props || {})))
   const mention = mdNode?.props.fileMentions?.resolve('C:\\Users\\LENOVO\\ai-rooms\\room-KXANSWSAQ4\\代打资料\\发给代打.txt')
   check('room AI inline file path becomes clickable mention', !!mention && String(mention.title).endsWith('发给代打.txt') && typeof mention.open === 'function', JSON.stringify(mention))
@@ -337,7 +337,7 @@ try {
   check('room AI images get native lightbox/drag + resource address',
     !!fimg && typeof fimg.fileDrag?.prepare === 'function' && typeof fimg.resolve === 'function'
     && typeof fimg.resourceAddress === 'function' && fimg.resourceAddress('代打资料/预览图.png').startsWith('dsh-resource://file/session/session-a/')
-    && fimgUrl.includes('/api/file?path=') && fimg.labels?.open === '打开图片',
+    && fimgUrl.includes('/ai-room-ui/room-raw?roomId=') && fimg.labels?.open === '打开图片',
     JSON.stringify({ url: String(fimgUrl), labels: fimg?.labels }))
 } catch (error) { check('room frame renders', false, error.stack || String(error)) }
 

@@ -412,7 +412,7 @@ export function createRuntime(options = {}) {
       if (room.relayConnected === false) throw new Error('中继未连接')
       const cacheKey = String(room.id)
       const cached = remoteFileCache.get(cacheKey)
-      if (cached && Date.now() - cached.at < 2500) return cached.files
+      if (cached && Date.now() - cached.at < 9000) return cached.files
       if (Date.now() - (remoteFileMiss.get(cacheKey) || 0) < 12000) {
         if (cached) return cached.files
         throw new Error('对方暂时不可达')

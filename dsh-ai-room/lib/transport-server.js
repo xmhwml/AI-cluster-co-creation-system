@@ -5,6 +5,15 @@ import nodePath from 'node:path'
 import { readBody, respondJson, safeRel } from './util.js'
 
 const SSE_HEARTBEAT_MS = 15000
+const MIME_BY_EXT = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.html': 'text/html; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+}
+function contentTypeOfPath(file) {
+  return MIME_BY_EXT[nodePath.extname(String(file || '')).toLowerCase()] || 'application/octet-stream'
+}
 
 /** Registers /ai-room/* routes on the host webserver. Every instance serves them; peers dial in or out. */
 export class RouteServer {
@@ -139,6 +148,25 @@ export class RouteServer {
         } catch (error) {
           return respondJson(res, 404, { error: error?.message || String(error) })
         }
+      }
+      // 房间聊天里的图片：本机没有时先生成/拉取，再用字节流返回（远端/加入前文件也能直接显示）。
+      if (req.method === 'GET' && route === '/ai-room-ui/room-raw') {
+        const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const raw = String(url.searchParams.get('path') || '')
+        if (!raw) return respondJson(res, 400, { error: 'path required' })
+        try {
+          const result = await this.actions.ensureRoomFile(room, raw)
+          const stat = nodeFs.statSync(result.path)
+          res.writeHead(200, {
+            'Content-Type': contentTypeOfPath(result.path), 'Content-Length': stat.size,
+            'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          })
+          nodeFs.createReadStream(result.path).pipe(res)
+        } catch (error) {
+          respondJson(res, 404, { error: error?.message || String(error) })
+        }
+        return
       }
       const body = await this.json(req, res); if (!body) return
     try {
