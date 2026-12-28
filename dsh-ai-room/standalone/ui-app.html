@@ -285,6 +285,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   var state = { rooms: [], memberId: '', memberName: '' };
   var detailId = null, chats = [], filesPath = '';
   var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, filesReq = 0, lastFilesPollAt = 0;
+  var detailEvents = null, eventsConnected = false;
   var mode = 'boot';
   var hostCtx = null;
   var toastTimer = null;
@@ -942,6 +943,30 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     loadFiles(filesPath).catch(function () {});
     refreshState();
   }
+  function closeEvents() {
+    if (detailEvents) { try { detailEvents.close(); } catch (e) { /* already closed */ } detailEvents = null; }
+    eventsConnected = false;
+  }
+  function openEvents(roomId) {
+    closeEvents();
+    if (mode !== 'rest' || typeof EventSource === 'undefined' || !roomId) return;
+    try {
+      var es = new EventSource('/api/events?roomId=' + enc(roomId));
+      detailEvents = es;
+      es.onopen = function () { eventsConnected = true; };
+      es.onerror = function () { eventsConnected = false; };
+      es.addEventListener('room', function () {
+        if (!detailId || detailId !== roomId) return;
+        eventsConnected = true;
+        loadChats().catch(function () {});
+        refreshState();
+      });
+      es.addEventListener('files', function () {
+        if (!detailId || detailId !== roomId) return;
+        loadFiles(filesPath).catch(function () {});
+      });
+    } catch (e) { /* 浏览器不支持 SSE 时继续用轮询 */ }
+  }
   function openRoom(id) {
     detailId = id; chats = []; filesPath = '';
     chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
@@ -950,11 +975,13 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     $('#chats').innerHTML = '<div class="empty small">加载中…</div>';
     $('#files').innerHTML = '<div class="empty small">加载中…</div>';
     var jumpBtn = $('#jumpLatest'); if (jumpBtn) jumpBtn.classList.add('hidden');
+    openEvents(id);
     refreshDetail();
   }
   function closeDetail() {
     detailId = null; filesPath = '';
     chats = []; chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
+    closeEvents();
     $('#roomView').classList.add('hidden'); $('#home').classList.remove('hidden');
     refreshState();
   }
@@ -1114,12 +1141,13 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     var chatsBox = $('#chats');
     if (chatsBox) chatsBox.addEventListener('scroll', updateJumpBtn);
     pollState = setInterval(refreshState, 3000);
-    pollDetail = setInterval(function () {
-      if (!detailId) return;
-      loadChats().catch(function () {});
-      var now = Date.now();
-      if (now - lastFilesPollAt > 3500) { lastFilesPollAt = now; loadFiles(filesPath).catch(function () {}); }
-    }, 1200);
+      pollDetail = setInterval(function () {
+        if (!detailId) return;
+        var now = Date.now();
+        // SSE 已连接时聊天即时推送，轮询降为兜底；断线自动恢复轮询。
+        if (!eventsConnected) loadChats().catch(function () {});
+        if (now - lastFilesPollAt > (eventsConnected ? 8000 : 3500)) { lastFilesPollAt = now; loadFiles(filesPath).catch(function () {}); }
+      }, 1200);
   }
   (async function boot() {
     if (window.parent === window) {

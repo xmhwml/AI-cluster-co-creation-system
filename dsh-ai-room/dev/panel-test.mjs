@@ -54,6 +54,25 @@ try {
   await sleep(300)
   const chats = await get('/api/chats?roomId=' + encodeURIComponent(roomId))
   check('send + chats through panel', sent.ok === true && chats.messages.some(m => m.text === '面板里发的消息'), JSON.stringify(chats).slice(0, 200))
+  // SSE 实时推送：面板建立 /api/events 连接后，发消息立即收到 room 事件（面板即时刷新，轮询仅兜底）。
+  let sseOk = false, sseBody = ''
+  const sseRes = await fetch(base + '/api/events?roomId=' + encodeURIComponent(roomId))
+  const sseReader = sseRes.body.getReader(), sseDec = new TextDecoder()
+  const sseDone = (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await sseReader.read()
+        if (done) break
+        sseBody += sseDec.decode(value, { stream: true })
+        if (sseBody.includes('event: room')) { sseOk = true; break }
+      }
+    } catch { /* cancelled */ }
+  })()
+  await sleep(120)
+  const sseSent = await post('/api/send', { roomId, text: 'SSE 推送测试' })
+  await Promise.race([sseDone, sleep(3000)])
+  await sseReader.cancel().catch(() => {})
+  check('SSE pushes room event when a message is sent', sseRes.status === 200 && String(sseRes.headers.get('content-type') || '').startsWith('text/event-stream') && sseOk && sseSent.ok === true, 'status=' + sseRes.status + ' body=' + sseBody.slice(0, 160))
   // 共享房间里的 AI 思考：room-log 里带 thinking 的聊天消息，面板接口原样返回
   const folder = (await get('/api/state')).rooms.find(r => r.roomId === roomId).sharedFolder
   nodeFs.appendFileSync(nodePath.join(folder, 'room-log.jsonl'), JSON.stringify({ id: 'think-1', ts: Date.now(), from: { id: 'm-other', name: '对方', kind: 'ai' }, kind: 'chat', text: '带思考的回复', thinking: '对方的思考过程' }) + '\n', 'utf8')

@@ -44,6 +44,13 @@ export function createRuntime(options = {}) {
   const hub = new RoomHub(ctx, config)
   hub.load()
 
+  /** 面板 SSE 等订阅者：房间消息/状态/文件变化时通知（只影响独立面板的即时刷新）。 */
+  const changeListeners = new Set()
+  const notifyChange = (room, kind = 'room') => {
+    const id = typeof room === 'string' ? room : room?.id
+    for (const fn of [...changeListeners]) { try { fn(id, kind) } catch { /* 订阅者异常不影响主流程 */ } }
+  }
+
   const sendRemote = (room, stored) => relay.broadcast(room, stored)
   /** 房主控制消息（批准 / 拒绝 / 移除）与准入判断。 */
   const isAllowed = (room, senderId) => {
@@ -144,7 +151,11 @@ export function createRuntime(options = {}) {
   const relay = new Relay(ctx, hub, config)
   const filesync = new FileSync(ctx, hub, config)
   filesync.relay = relay
-  filesync.announce = (room, msg) => hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: runtime.displayName, kind: 'system', side: 'local' }, ...msg }, sendRemote)
+  filesync.announce = (room, msg) => {
+    const stored = hub.broadcast(room, { id: 'fs-' + Math.random().toString(36).slice(2, 10), ts: Date.now(), from: { id: hub.memberId, name: runtime.displayName, kind: 'system', side: 'local' }, ...msg }, sendRemote)
+    notifyChange(room, 'files')
+    return stored
+  }
   relay.handlers = {
     onRemoteMsg: (room, msg, senderId) => {
       try {
@@ -177,10 +188,10 @@ export function createRuntime(options = {}) {
         const inbound = msg.from ? { ...msg, from: { ...msg.from, side: 'remote' } } : msg
         hub.ingest(room, inbound)
         if (msg.kind === 'file' && Array.isArray(msg.files)) {
-          filesync.onRemoteFiles(room, msg).catch(error => { try { ctx.logger().warn?.('ai-room filesync failed', error?.message || error) } catch { /* ignore */ } })
+          filesync.onRemoteFiles(room, msg).catch(error => { try { ctx.logger().warn?.('ai-room filesync failed', error?.message || error) } catch { /* ignore */ } }).finally(() => notifyChange(room, 'files'))
         }
         try { options.onRoomMessage?.(room, inbound) } catch { /* 回调异常不影响收消息 */ }
-      } catch (error) { ctx.logger().error('ingest failed', error?.message || error) }
+      } catch (error) { ctx.logger().error('ingest failed', error?.message || error) } finally { notifyChange(room, 'room') }
     },
     onMemberState: () => {},
     onPeerRequest: async (room, fromMemberId, inner, reply) => {
@@ -207,46 +218,57 @@ export function createRuntime(options = {}) {
     memberId: hub.memberId,
     displayName: options.memberName || hub.memberName || hub.machine,
     getRoom: id => hub.getRoom(String(id || '')) || hub.listRooms()[0],
+    /** 订阅房间/文件变化（独立面板 SSE 使用）；返回取消订阅函数。 */
+    subscribe(fn) {
+      changeListeners.add(fn)
+      return () => changeListeners.delete(fn)
+    },
     createRoom({ roomId, password = '', name = '' } = {}) {
       const pwErr = passwordStrengthError(password)
       if (pwErr) throw new Error(pwErr)
       const idErr = roomIdStrengthError(roomId || '')
       if (idErr) throw new Error(idErr)
       const room = hub.createRoom(roomId || undefined, name || '', password || '')
-      relay.joinRoom(room)
-      filesync.watchRoom(room).catch(() => {})
-      return room
-    },
+        relay.joinRoom(room)
+        filesync.watchRoom(room).catch(() => {})
+        notifyChange(room, 'room')
+        return room
+      },
     joinRoom({ roomId, password = '', name = '' } = {}) {
       const key = deriveRoomKey(String(roomId), password).toString('hex')
       const room = hub.adoptRoom(String(roomId), key, null, name || '', password)
       relay.joinRoom(room)
-      filesync.watchRoom(room).catch(() => {})
-      startJoinLoop(room)
-      return room
-    },
+        filesync.watchRoom(room).catch(() => {})
+        startJoinLoop(room)
+        notifyChange(room, 'room')
+        return room
+      },
     /** 改房间名（本机显示，并随状态同步给其他端）；房号不变。 */
     renameRoom(roomId, rawName) {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
       room.name = validateRoomName(rawName)
-      room.nameUpdatedAt = Date.now()
-      hub.save()
-      sendState(room)
-      return room
-    },
-    leaveRoom(roomId) {
-      const room = hub.getRoom(String(roomId || ''))
-      if (room) relay.leaveRoom(room)
-      return hub.leaveRoom(String(roomId || ''))
-    },
+        room.nameUpdatedAt = Date.now()
+        hub.save()
+        sendState(room)
+        notifyChange(room, 'room')
+        return room
+      },
+      leaveRoom(roomId) {
+        const room = hub.getRoom(String(roomId || ''))
+        if (room) relay.leaveRoom(room)
+        const left = hub.leaveRoom(String(roomId || ''))
+        notifyChange(String(roomId || ''), 'room')
+        return left
+      },
     /** 设置本机昵称：成员列表与消息里显示的名字，立即向所有房间广播。 */
     setName(name) {
-      const clean = hub.setName(name)
-      runtime.displayName = clean
-      for (const room of hub.listRooms()) { try { sendState(room) } catch { /* closing */ } }
-      return clean
-    },
+        const clean = hub.setName(name)
+        runtime.displayName = clean
+        for (const room of hub.listRooms()) { try { sendState(room) } catch { /* closing */ } }
+        for (const room of hub.listRooms()) notifyChange(room, 'room')
+        return clean
+      },
     /** 房主：同意某个加入申请。 */
     approve(roomId, memberId) {
       const room = runtime.getRoom(roomId)
@@ -254,7 +276,7 @@ export function createRuntime(options = {}) {
       if (room.ownerId !== hub.memberId) throw new Error('只有房主可以审批加入申请')
       const pending = room.pendingMembers.get(memberId)
       if (!pending) {
-        if (room.approvedMembers.has(memberId)) return room
+        if (room.approvedMembers.has(memberId)) { notifyChange(room, 'room'); return room }
         throw new Error('该成员不在待审批列表中（用 room_status 查看 pending）')
       }
       room.pendingMembers.delete(memberId)
@@ -264,6 +286,7 @@ export function createRuntime(options = {}) {
       sendControl(room, { id: ctrlId('appr'), ts: Date.now(), from: ownerFrom(), kind: 'join-approved', memberId })
       sendControl(room, { id: ctrlId('mem'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'join', member: { id: memberId, name: pending.name || memberId, machine: pending.machine || '', kind: 'owner', side: 'remote' } })
       sendState(room)
+      notifyChange(room, 'room')
       return room
     },
     /** 房主：拒绝某个加入申请。 */
@@ -275,6 +298,7 @@ export function createRuntime(options = {}) {
       room.pendingMembers.delete(memberId)
       hub.save()
       sendControl(room, { id: ctrlId('rej'), ts: Date.now(), from: ownerFrom(), kind: 'join-rejected', memberId })
+      notifyChange(room, 'room')
       return room
     },
     /** 房主：移除一个已加入的成员。 */
@@ -290,6 +314,7 @@ export function createRuntime(options = {}) {
       hub.save()
       sendControl(room, { id: ctrlId('kick'), ts: Date.now(), from: ownerFrom(), kind: 'join-kicked', memberId })
       sendControl(room, { id: ctrlId('mem'), ts: Date.now(), from: ownerFrom(), kind: 'member', event: 'leave', member: { id: memberId, name: member?.name || memberId } })
+      notifyChange(room, 'room')
       return room
     },
     toggle(roomId, key, value) {
@@ -298,6 +323,7 @@ export function createRuntime(options = {}) {
       const toggles = room.setToggle(key, value, config, hub.memberId)
       hub.save()
       sendState(room)
+      notifyChange(room, 'room')
       return toggles
     },
     /** 发一条本机消息进房间（对全体成员广播并落盘）。senderKind: 'user' 本机用户发言 / 'ai' 本机 AI 回答。 */
@@ -307,13 +333,15 @@ export function createRuntime(options = {}) {
       if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发言')
       if (room.kicked) throw new Error('已被房主移出房间')
       const wake = kind === 'chat' && senderKind === 'user' ? selectorTargetIds(room.toggles(config).wake, room.members.values(), hub.memberId) : []
-      return hub.broadcast(room, {
+      const stored = hub.broadcast(room, {
         id: 'mcp-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(),
         ts: Date.now(),
         from: { id: hub.memberId, name: senderName || runtime.displayName, kind: senderKind, side: 'local' },
         kind, text,
         ...(wake.length ? { wake } : {}),
       }, sendRemote)
+      notifyChange(room, 'room')
+      return stored
     },
     /** 取某房间 seq 之后的消息（含 chat/file/system），最多 200 条。 */
     messagesSince(roomId, sinceSeq = 0) {
@@ -405,7 +433,9 @@ export function createRuntime(options = {}) {
       for (const peer of candidates) {
         try {
           await filesync.pullOverRelay(room, rel, peer.id)
-          return runtime.resolveFile(roomId, rel)
+          const resolved = runtime.resolveFile(roomId, rel)
+          notifyChange(room, 'files')
+          return resolved
         } catch (error) { lastError = error }
       }
       throw lastError || new Error('本机没有该文件，且没有可拉取的对方成员')

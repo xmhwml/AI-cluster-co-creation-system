@@ -240,6 +240,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **Markdown 增强**：`- [x]` / `- [ ]` 任务列表渲染为禁用的复选框；裸 `https?://` 链接自动变成新窗口链接；`[label](url "title")` 解析时剥离 title；任务项 CSS 去掉列表圆点。
 - **文件元数据**：`runtime.listFiles` 返回每项 `size`/`mtimeMs`（目录排前、按中文名排序），`listFilesWithRemote` 合并时保留本地 size/mtime，远程独有文件带 `size`/`mtimeMs`/`remote:true`；面板列表显示大小（`fmtFileSize`），悬停 title 显示本机/对方与修改时间；`.files` 最大高度 130px → 180px。
 
+## 实时推送（v1.11.10 起）
+
+- **运行时通知**：`createRuntime` 新增 `subscribe(fn)`（返回取消订阅函数）。本地发送消息、收到远端消息（含 state/control/文件广播）、创建/加入/改名/退出、同意/拒绝/踢人、改权限、本地昵称、文件广播、拉取文件、远端文件拉取完成都会调用 `notifyChange(roomId, kind)`（`room` 或 `files`）。
+- **SSE 接口**：独立面板新增 `GET /api/events?roomId=`（`text/event-stream`，20 秒心跳、`retry: 2000`）：订阅 `runtime.subscribe`，过滤当前房间后推送 `event: room` / `event: files`；`res.on('close')` 清理订阅与心跳。
+- **前端**：独立面板（仅 `mode === 'rest'`）进入房间时 `new EventSource('/api/events?roomId=...')`，收到 `room` 立即 `loadChats()` + `refreshState()`，收到 `files` 立即 `loadFiles(filesPath)`；增量渲染保证不闪烁。SSE 连接期间聊天每 1.2 秒轮询停用、文件每 8 秒兜底；`onerror` 后自动回退到 1.2 秒/3.5 秒轮询；不支持的浏览器或 MCP Apps 内嵌模式继续纯轮询。
+- **测试**：`panel-test` 新增 SSE 用例（发送消息后 3 秒内收到 `event: room`），27/27。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

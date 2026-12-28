@@ -79,6 +79,27 @@ const server = nodeHttp.createServer(async (req, res) => {
     const p = url.pathname
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) return send(res, 200, html, 'text/html; charset=utf-8')
     if (req.method === 'GET' && p === '/api/state') return send(res, 200, { ok: true, memberId: runtime.memberId, memberName: runtime.displayName, rooms: runtime.status(), version: PANEL_VERSION, autoUpdate: readAutoUpdateState() })
+    // 实时推送：房间消息/成员变化 → room；文件列表变化 → files（面板以 EventSource 订阅，轮询仅作兜底）。
+    if (req.method === 'GET' && p === '/api/events') {
+      const wanted = String(url.searchParams.get('roomId') || '')
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive', 'X-Accel-Buffering': 'no',
+      })
+      res.setTimeout?.(0)
+      res.write('retry: 2000\n\n')
+      const sendEvent = (event, data) => {
+        if (res.writableEnded) return
+        try { res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n') } catch { /* closed */ }
+      }
+      const unsubscribe = runtime.subscribe((roomId, kind) => {
+        if (wanted && roomId && roomId !== wanted) return
+        sendEvent(kind === 'files' ? 'files' : 'room', { roomId, kind })
+      })
+      const ping = setInterval(() => { if (!res.writableEnded) { try { res.write(': ping\n\n') } catch { /* closed */ } } }, 20000)
+      res.on('close', () => { clearInterval(ping); unsubscribe() })
+      return
+    }
     if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200) })
     if (req.method === 'GET' && p === '/api/files') {
       const entries = await runtime.listFilesWithRemote(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '')
