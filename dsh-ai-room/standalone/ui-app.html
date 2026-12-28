@@ -291,7 +291,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
 (function () {
   var state = { rooms: [], memberId: '', memberName: '' };
   var detailId = null, chats = [], filesPath = '';
-  var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, filesReq = 0, lastFilesPollAt = 0;
+  var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, chatsApplied = 0, filesReq = 0, lastFilesPollAt = 0, lastChatPollAt = 0;
   var detailEvents = null, eventsConnected = false;
   var SEEN_KEY = 'lx-room-seen-v1';
   var seenRooms = {};
@@ -960,10 +960,19 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function loadChats() {
     if (!detailId) return Promise.resolve();
     var roomAtStart = detailId, token = ++chatsReq;
+    lastChatPollAt = Date.now();
     return dataChats(roomAtStart).then(function (d) {
-      if (token !== chatsReq || roomAtStart !== detailId) return;
+      // 只丢弃更旧的响应；如果较新的请求失败，较早的成功响应仍应显示出来，避免偶发空白。
+      if (token <= chatsApplied || roomAtStart !== detailId) return;
+      chatsApplied = token;
       chats = (d && d.messages) || [];
       renderChats();
+    }).catch(function (error) {
+      // SSE 在线时按设计不再定时轮询聊天；失败后短延迟重试一次，避免“有时房间记录不显示”。
+      if (roomAtStart === detailId && eventsConnected) {
+        setTimeout(function () { if (detailId === roomAtStart) loadChats().catch(function () {}); }, 800);
+      }
+      throw error;
     });
   }
   function loadFiles(path) {
@@ -1017,7 +1026,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function openRoom(id) {
     detailId = id; chats = []; filesPath = '';
     markRoomSeen(id);
-    chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
+    chatRender = null; filesRenderSig = ''; chatsReq += 1; chatsApplied = 0; filesReq += 1;
     $('#home').classList.add('hidden'); $('#roomView').classList.remove('hidden');
     renderDetailMeta();
     $('#chats').innerHTML = '<div class="empty small">加载中…</div>';
@@ -1028,7 +1037,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function closeDetail() {
     markRoomSeen(detailId);
     detailId = null; filesPath = '';
-    chats = []; chatRender = null; filesRenderSig = ''; chatsReq += 1; filesReq += 1;
+    chats = []; chatRender = null; filesRenderSig = ''; chatsReq += 1; chatsApplied = 0; filesReq += 1;
     $('#roomView').classList.add('hidden'); $('#home').classList.remove('hidden');
     refreshState();
   }
@@ -1221,7 +1230,8 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
         if (!detailId) return;
         var now = Date.now();
         // SSE 已连接时聊天即时推送，轮询降为兜底；断线自动恢复轮询。
-        if (!eventsConnected) loadChats().catch(function () {});
+        // 即使 SSE 在线也每隔一段时间安全拉一次聊天，防止某次推送/请求偶发失败后房间一直空白。
+        if (!eventsConnected || now - lastChatPollAt > 5000) loadChats().catch(function () {});
         if (now - lastFilesPollAt > (eventsConnected ? 8000 : 3500)) { lastFilesPollAt = now; loadFiles(filesPath).catch(function () {}); }
       }, 1200);
   }

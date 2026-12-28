@@ -178,6 +178,16 @@ check('importConversation rejects target outside room workspace', rejected)
 const hubTest = new RoomHub({ logger: () => ({ info() {}, warn() {}, error() {} }) }, { roomsRoot: root })
 hubTest.ctx.workspaceRegistry = { archivedSessionIds: ['s-arch'], get: () => ({ sessionIds: ['s-arch', 's-live'] }) }
 check('roomSessionIds mirrors workspace and hides archived conversations', JSON.stringify(hubTest.roomSessionIds({ id: 'r', workspaceId: 'w', sessionId: 's-arch' })) === JSON.stringify(['s-live']))
+// 房间日志偶发不可读时，readChats 应回退到上次成功解析的缓存，避免“有时房间对话记录不显示”
+const chatCacheDir = nodePath.join(root, 'chat-cache-room')
+nodeFs.mkdirSync(chatCacheDir, { recursive: true })
+const chatCacheLog = nodePath.join(chatCacheDir, 'room-log.jsonl')
+nodeFs.writeFileSync(chatCacheLog, JSON.stringify({ id: 'cache-1', seq: 1, ts: Date.now(), from: { id: 'u1', name: '房主', kind: 'user' }, kind: 'chat', text: '缓存里的房间消息' }) + '\n', 'utf8')
+const cacheRoom = { folder: chatCacheDir, ring: [] }
+const firstChatRead = hubTest.readChats(cacheRoom, 10)
+nodeFs.rmSync(chatCacheLog, { force: true })
+const secondChatRead = hubTest.readChats(cacheRoom, 10)
+check('readChats falls back to cached chats when room-log is unreadable', firstChatRead.length === 1 && secondChatRead.some(m => m.text === '缓存里的房间消息'), JSON.stringify(secondChatRead))
 
 // 不再自动新建对话：工作区为空时房间主对话保持为空
 let autoCreateCalls = 0

@@ -16,7 +16,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 | `mcp-owner-e2e.mjs` | 两个独立 MCP 运行时经真实中继：建房→申请→审批→聊天→**纯中继分块同步大二进制文件与回传**→踢人 | 12/12 |
 | `ui-routes-test.mjs` | `/ai-room-ui` 全部 GET/POST 路由（含 session-room/session-chat/session-live/import-session/delete-session，handover 已移除返回 404）+ 400/404；房间改名 /rename；ensure-file/room-raw 流式图片 | 34/34 |
 | `client-smoke-test.mjs` | client.js Panel/RoomCard（紧凑入口点击后弹出小 dialog、昵称在房间列表上方、房间列表只显示名字、复制按钮在房间详情房号行、三个权限选择器、无「承担token」、主题 token 样式）+ 输入框权限选择器（无/各个用户可多选/全选，单人房间只有一个「当前」，可读取类型仅在允许读文件选中人后出现，紧凑样式与短标签）+ 房间会话的原生风格聊天、空状态、作者小字 + 思考过程用宿主原生 DisclosureRow（标题、折叠首行摘要、compact Markdown 正文）+ 生成中显示原生「正在分析请求 · 实时思考摘要」+ 鲸尾「深度求索中，用时 N 秒 ···」（不再显示「AI 正在回复…」）+ 宿主原生消息操作（Tooltip + useClipboardCopy 复制按钮）+ AI 消息的 Markdown 图片/文件交给宿主 MarkdownDelegateProvider（pathImages、openFile 经 dsh-resource:// 走右侧栏、fileImages 含 fileDrag/labels/resourceAddress、行内文件路径可点）（最小 React stub）；房间名/房号分开展示、创建随机房号与房间名输入、房间详情改名 | 37/37 |
-| `behavior-fixes-test.mjs` | 回复不重复 / 思考过程提取（reasoning 块）与随回复广播 / 对等读取按人授权与整台电脑范围 / 额度用尽暂停注入与恢复 / 命令唤醒只看发送方 wake（接收方不再同意） / 对方 AI 输出缓存 / 旧布尔与旧单选值迁移 / 旧 bearToken 开关为无操作 / 多选各个用户与唤醒目标解析 / 导入对话 / 对话列表同步 / 不自动新建对话 | 40/40 |
+| `behavior-fixes-test.mjs` | 回复不重复 / 思考过程提取（reasoning 块）与随回复广播 / 对等读取按人授权与整台电脑范围 / 额度用尽暂停注入与恢复 / 命令唤醒只看发送方 wake（接收方不再同意） / 对方 AI 输出缓存 / 旧布尔与旧单选值迁移 / 旧 bearToken 开关为无操作 / 多选各个用户与唤醒目标解析 / 导入对话 / 对话列表同步 / 不自动新建对话、聊天缓存回退 | 41/41 |
 | `tool-scope-test.mjs` | 房间工具只挂到房间会话 Agent；普通 Agent 不接收；离开房间时移除；重复同步幂等 | 6/6 |
 | `bridge-test.mjs` | 值班桥/外部 AI：命令唤醒判定（只看 wake；旧 bearToken 不再拦）、上下文提示词、外部命令 stdin/stdout、MCP sampling 自动应答、standalone AI/用户消息区分 | 18/18 |
 | `mcp-sampling-e2e.mjs` | 端到端（需中继）：外部 MCP 客户端声明 sampling → 加入房间 → 被唤醒 → 自动用客户端模型回答并回房间 | 通过 |

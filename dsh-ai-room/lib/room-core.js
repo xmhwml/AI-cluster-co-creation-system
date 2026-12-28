@@ -360,7 +360,11 @@ export class RoomHub {
         }
         room._chatCache = { mtimeMs: stat.mtimeMs, size: stat.size, chats: out.slice() }
       }
-    } catch { /* log missing: fall back to ring */ }
+    } catch {
+      // 读日志偶发失败（Windows 共享锁/杀毒扫描/文件正被替换）时先用上次成功解析的缓存，避免房间聊天突然空白。
+      if (room._chatCache && Array.isArray(room._chatCache.chats)) out.push(...room._chatCache.chats)
+    }
+    if (out.length === 0 && room._chatCache && Array.isArray(room._chatCache.chats) && room._chatCache.chats.length) out.push(...room._chatCache.chats)
     if (out.length === 0) {
       for (const m of room.ring) {
         if (m.kind === 'chat' && typeof m.text === 'string') out.push(m)

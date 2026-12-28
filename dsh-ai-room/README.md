@@ -19,16 +19,16 @@
 3. 安装完**刷新页面**（或重开会话）；左侧栏出现房门图标「**灵犀**」。
 
 ### 方式 A：一个文件最简安装（推荐）
-从 GitHub Releases 下载附件 `dsh-ai-room-1.11.18.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
-（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.11.18.tgz`）
+从 GitHub Releases 下载附件 `dsh-ai-room-1.11.19.tgz`：https://github.com/xmhwml/AI-cluster-co-creation-system/releases
+（GitHub 打不开时可用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-1.11.19.tgz`）
 
-拿到 `灵犀插件-v1.11.18.tgz`（**不用解压**），在词元工坊对话里说：
-> 安装插件 `C:\你保存的路径\灵犀插件-v1.11.18.tgz`
+拿到 `灵犀插件-v1.11.19.tgz`（**不用解压**），在词元工坊对话里说：
+> 安装插件 `C:\你保存的路径\灵犀插件-v1.11.19.tgz`
 
 AI 会调用插件管理器直接从压缩包安装并启用；然后**刷新页面**（或重开一个会话），左侧栏出现房门图标「**灵犀**」，点开就是面板。
 
 ### 方式 B：界面添加插件（解压 zip）
-1. 解压 `灵犀插件-v1.11.18.zip`，得到 `dsh-ai-room` 文件夹
+1. 解压 `灵犀插件-v1.11.19.zip`，得到 `dsh-ai-room` 文件夹
 2. 打开词元工坊 → **插件（Plugins）** → **添加插件（Add plugin）**
 3. 选择解压出来的 `dsh-ai-room` 文件夹（里面应有 `package.json`）
 4. 安装完成后在插件列表里确认「**灵犀**」已启用；**刷新页面**（或重开一个会话）
@@ -160,6 +160,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 > **聊天里的图片和文件（v1.11.1 起；v1.11.3 起文件/图片完全走 DSH 原生交互）**：AI 回复里的 Markdown 图片直接显示；**点击图片和原生聊天一样在 DSH 右侧栏/灯箱打开预览（支持拖拽）**；文件链接、文件按钮和行内本地路径**点击后用 DSH 原生右侧栏打开**（不再跳浏览器新标签页，没有右侧栏服务时自动退回）；**消息底部有原生复制按钮（复制→对勾，Tooltip 提示）**。独立面板也显示图片、文件链接可点：点图片在弹窗看大图、点文本在弹窗看内容、其他文件新标签打开/下载；本机还没有的文件会在点开时经中继向对方拉取（`/api/raw` 只读房间共享文件夹，拒绝越界路径）。**跨网中继的文件同步**：只有公网中继、没有直连地址时，接收方会向发布者分块拉取共享文件；以前独立面板/其他 AI 一侧只收到文件公告、没有真正拉取内容的问题已修复。
 > **对方能查看并下载共享文件（v1.11.7 起）**：房间共享文件夹**全部文件**（包括对方加入房间之前就有的文件、你的 AI 之前生成的工程/资料/图片）对已加入成员可见——独立面板的文件列表会把「本机已有 + 对方共享」合并显示，对方文件带「对方」标记，每一项都有「下载」按钮（`/api/raw?...&download=1`，带 `Content-Disposition: attachment`）；点开预览/查看文本/图片时本机没有的文件会**经中继按需从对方拉取**，不会预先占满硬盘。MCP 的 `room_files_list` / `room_files_read` 和 CLI 的 `files` / `read` 同样会自动合并对方文件并按需拉取；单文件下载上限仍为 64MB（历史文件超过 1000 个时列表只取前 1000 个）。另外，**用户在词元工坊输入框里发送的文件/图片**会自动复制到房间共享文件夹的 `发送的文件/` 子目录，并把共享链接追加到房间消息里（当前对话和对方都能看到、图片直接显示），因此同样能被对方查看和下载、并随文件同步传播。
 > **独立面板原生化与流畅度（v1.11.8 起）**：其他 AI 一侧的独立面板聊天也按 DSH 原生风格渲染——**完整 Markdown**（标题、粗体/斜体/删除线、有序/无序列表、表格、引用、分隔线、代码块带「复制」、行内代码、本地文件链接、图片/链接），AI 消息无气泡、用户消息右侧气泡、系统备注居中、日期分隔；每条消息悬停有「复制」。**增量渲染**：内容没变不重绘、新增消息只追加，保留滚动位置、已展开的思考过程、图片不重新加载，不再每 2 秒整块闪烁；房间/文件/详情/成员也做签名比较，无变化不动 DOM。聊天每 1.2 秒增量轮询，文件每 3.5 秒刷新且远程清单缓存 9 秒；首次加载有「加载中…」占位。**DSH 房间对话**同样改为 1.5 秒轮询且内容未变不 setState，图片改走 `/ai-room-ui/room-raw`（本机没有时先按需拉取，对方发来/加入前的图片也能直接显示）。DSH 的 `RoomCard`/主面板原本就沿用原生样式，这两处优化后两端手感一致。
+> **房间对话记录不再偶发空白（v1.11.19 起）**：修复「有时房间里对话记录不显示」：
+> - 独立面板：`loadChats` 只在响应序号不早于已应用序号时才更新（较早的成功响应不再被较新的失败请求吞掉）；SSE 在线时改为每 5 秒安全兜底拉一次聊天（不再只依赖推送），SSE 推送期间请求失败 800ms 后自动重试；切换房间仍重置序号。
+> - 服务端：`hub.readChats` 在 `room-log.jsonl` 偶发读失败（共享锁/扫描/替换）时回退上次成功解析的缓存，缓存非空而日志为空时也使用缓存；重启后内存 ring 为空时同样从缓存/日志恢复。`behavior-fixes-test` 新增该用例（41/41）。
+> - 词元工坊 RoomFrame：`fetchChat` 收到偶发空响应但当前对话已有记录时不覆盖聊天区（会话事件读取冲突/压缩中），等下次正常响应再更新；切换会话时重置计数。
 > **思考行与原生 DSH 完全对齐（v1.11.18 起）**：`思考过程` 标题改为原生 `message.think` 的「**思考**」；DSH RoomFrame 仍用原生 `DisclosureRow` + `IconThinkOutlineRegular`（14px think-outline 图标），改为 `思考 · 首行摘要`；独立面板同样用 think-outline 图标 +「思考」+ 分隔点 + 首行摘要，行高 24px、展开正文缩进 22px，与词元工坊过程列表一致（生成中的「正在分析请求」保持原生 stepProcess 文案）。
 > **DSH 状态变化也实时推送（v1.11.17 起）**：`SessionBridge.sendState` 发出 `state` 通知，`/ai-room-ui/events` 按 `kind` 推 `event: state`；RoomFrame 新增 `stateTick`，收到后立即重拉 `/state`，成员加入/审批/权限/房间名等变化不再等 3 秒轮询；状态未变时 `setRoom` 仍做 JSON 比较跳过渲染。SSE 断线回退原 3 秒轮询。
 > **DSH 房间对话也实时推送（v1.11.14 起）**：新增 `GET /ai-room-ui/events?roomId=&sessionId=` SSE；`SessionBridge` 在 `followStream` 收到 `user/message` / `assistant/message` 时 `notifySessionChange`（含注入的对方消息），`RoomFrame` 的 `EventSource` 收到 `chat` 事件立刻 `setChatTick` 拉一次对话，新消息不再等 1.5 秒轮询；事件按 roomId/sessionId 精确过滤，客户端关闭自动退订，SSE 不可用/断开时继续 1.5 秒轮询兜底。实时思考仍走 500ms 轻量轮询。v1.11.15 起只在真正聊天事件时推送（turn/tool/系统事件不触发），避免工具调用期间同时发出大量 `/session-chat` 请求。

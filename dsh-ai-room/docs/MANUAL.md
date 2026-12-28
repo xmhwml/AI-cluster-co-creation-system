@@ -292,6 +292,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - 现已统一：`client.js` 的 `ThinkingBlock`（`DisclosureRow` title 与 fallback summary）改为「思考」；独立面板 `thinkHtml` 标题改为「思考」，行高 24px、标题行高 24px、展开正文缩进 22px（与 DSH `DisclosureRow` 节奏一致），think-outline 图标、分隔点、首行摘要保持不变。
 - 生成中的「正在分析请求」保持原生 `message.stepProcess.thinking` 文案；`client-smoke-test` 断言更新为 `title === '思考'`（37/37）。
 
+## 房间对话记录偶发空白修复（v1.11.19 起）
+
+- **独立面板 `loadChats`**：新增 `chatsApplied` 记录已应用的最高响应序号，`chatsReq` 递增只在 `token > chatsApplied` 时应用，避免「较早的成功响应被较新的失败请求丢弃」；`openRoom`/`closeDetail` 重置 `chatsReq`、`chatsApplied`。
+- **SSE 期间安全兜底**：`startPolling` 中即使 `eventsConnected` 为真，也每 5 秒（`lastChatPollAt`）安全调用一次 `loadChats()`；`loadChats` 失败且 SSE 在线时 800ms 后重试一次。
+- **日志读取回退**：`RoomHub.readChats` 读 `room-log.jsonl` 失败时用 `room._chatCache.chats`；缓存为空或日志为空但缓存非空时也回退缓存，避免偶发读失败时聊天区空白（`behavior-fixes-test` 新增「readChats falls back to cached chats when room-log is unreadable」）。
+- **DSH `RoomFrame.fetchChat`**：新增 `lastChatCountRef`；同一对话已有记录时忽略偶发的 `messages: []` 响应，不清空聊天区；`sessionId` 变化时重置。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

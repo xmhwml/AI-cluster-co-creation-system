@@ -989,6 +989,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [chatTick, setChatTick] = React.useState(0)
       const [stateTick, setStateTick] = React.useState(0)
       const lastChatSigRef = React.useRef('')
+      const lastChatCountRef = React.useRef(0)
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
         const read = () => {
@@ -1017,6 +1018,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         setSessionOlder([])
         setSessionHasMore(false)
         setSessionRunning(false)
+        lastChatCountRef.current = 0
         if (!sessionId) { setRoom(null); return undefined }
         let cancelled = false
         const loadState = () => {
@@ -1047,6 +1049,8 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             .then(v => {
               if (cancelled) return
               const messages = Array.isArray(v.messages) ? v.messages : []
+              // 偶发空响应（会话事件读取冲突/压缩中）：同一对话已有记录时不要清空聊天区。
+              if (messages.length === 0 && lastChatCountRef.current > 0) return
               const last = messages[messages.length - 1] || {}
               // 内容没变就不 setState：避免每轮轮询把整个房间对话重绘一遍（滚动/选区/图片都不闪）。
               const sig = [
@@ -1060,6 +1064,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
               ].join('|')
               if (sig === lastChatSigRef.current) return
               lastChatSigRef.current = sig
+              lastChatCountRef.current = messages.length
               setSessionLatest(messages)
               setSessionHasMore(!!v.hasMore)
               setSessionRunning(v.running === true)
