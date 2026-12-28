@@ -60,6 +60,13 @@ const ctx = {
   },
 }
 const server = new RouteServer(ctx, { hub, actions }, { chunkKB: 512 })
+const bridgeSubs = []
+server.bridge = {
+  subscribeChanges: fn => {
+    bridgeSubs.push(fn)
+    return () => { const i = bridgeSubs.indexOf(fn); if (i >= 0) bridgeSubs.splice(i, 1) }
+  },
+}
 
 function makeRes() {
   const res = new EventEmitter()
@@ -122,6 +129,17 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
     await server.handleUi(rawReq, rawRes)
     await new Promise(resolve => setTimeout(resolve, 60))
     check('GET room-raw streams pulled image bytes with MIME', rawRes.status === 200 && String(rawRes.headers?.['Content-Type'] || '').startsWith('image/png') && rawRes.body.includes('PNG') && lastCall()[0] === 'ensureRoomFile', rawRes.status + ' ' + JSON.stringify(rawRes.headers) + ' body=' + rawRes.body.slice(0, 20))
+    // DSH 房间对话 SSE：只把指定会话的变化推给 RoomFrame；客户端关闭后取消订阅
+    const evReq = Readable.from([], { objectMode: false }); evReq.method = 'GET'; evReq.url = '/ai-room-ui/events?roomId=KXANSWSAQ4&sessionId=session-1'
+    const evRes = makeRes()
+    await server.handleUi(evReq, evRes)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    bridgeSubs.slice().forEach(fn => fn({ roomId: 'KXANSWSAQ4', sessionId: 'session-1', kind: 'chat' }))
+    bridgeSubs.slice().forEach(fn => fn({ roomId: 'KXANSWSAQ4', sessionId: 'other', kind: 'chat' }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const evText = evRes.body
+    evRes.emit('close')
+    check('GET events SSE pushes chat events only for requested session + unsubscribes', evRes.status === 200 && String(evRes.headers?.['Content-Type'] || '').startsWith('text/event-stream') && evText.includes('event: chat') && !evText.includes('"other"') && bridgeSubs.length === 0, evText.slice(0, 160))
 
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456', name: '绘画' })
 check('POST create passes room name + random room id + password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456' && lastCall()[1].name === '绘画', JSON.stringify(lastCall()))

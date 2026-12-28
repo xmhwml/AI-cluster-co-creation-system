@@ -1068,6 +1068,16 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         const timer = setInterval(fetchChat, 1500)
         return () => { cancelled = true; clearInterval(timer) }
       }, [room && room.roomId, sessionId, chatTick])
+      // 实时推送：会话事件到达立刻拉一次当前对话（轮询仍作兜底）；SSE 不支持/断开时自动回退。
+      React.useEffect(() => {
+        if (typeof EventSource === 'undefined' || !room || !sessionId) return undefined
+        let events = null
+        try {
+          events = new EventSource('/ai-room-ui/events?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId))
+          events.addEventListener('chat', () => setChatTick(tick => tick + 1))
+        } catch { /* 轮询兜底 */ }
+        return () => { try { events?.close() } catch { /* ignore */ } }
+      }, [room && room.roomId, sessionId])
       // 生成中的实时思考/用时（原生「正在分析请求」+「深度求索中」）：轻量轮询，只在这个房间对话里跑。
       React.useEffect(() => {
         if (!room || !sessionId) { setSessionLive(null); return undefined }

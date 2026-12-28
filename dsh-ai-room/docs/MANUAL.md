@@ -267,6 +267,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - 首页现在也能通过 SSE 即时更新最近消息/未读点；房间内 SSE 轮询兜底策略不变。
 - 测试：`panel-test` 页面字符串断言新增全局 SSE + unread-dot（29/29 总数不变）。
 
+## DSH 房间对话实时推送（v1.11.14 起）
+
+- **SessionBridge**：构造函数新增 `changeListeners`；`subscribeChanges(fn)` 返回取消订阅函数；`notifySessionChange(room, sessionId, kind='chat')` 通知 `{ roomId, sessionId, kind }`。`followStream` 在每个会话事件（`turn/start`、`user/message`、`assistant/message`、`turn/end` 等）处理前通知，`assistant-stream` 帧不触发（实时思考仍由 500ms `session-live` 轮询展示）。
+- **RouteServer**：`GET /ai-room-ui/events?roomId=&sessionId=`（`text/event-stream`、`retry: 1500`、20 秒心跳），通过 `this.bridge.subscribeChanges` 按 roomId/sessionId 过滤推送 `event: chat`；`res.on('close')` 清理心跳与订阅。
+- **RoomFrame**：新增 `useEffect` 建立 `EventSource('/ai-room-ui/events?...')`，收到 `chat` 就 `setChatTick` 触发一次 `session-chat`；组件卸载/切换会话关闭连接；SSE 不支持时保持原 1.5 秒轮询。
+- **测试**：`ui-routes-test` 新增 SSE 过滤/退订用例，34/34；其余测试全过。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

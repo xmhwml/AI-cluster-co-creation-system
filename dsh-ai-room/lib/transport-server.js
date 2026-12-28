@@ -137,6 +137,35 @@ export class RouteServer {
         const result = await this.actions.readSessionLive(room, sessionId)
         return respondJson(res, 200, { ok: true, ...result })
       }
+      // 房间会话实时推送：SessionBridge.followStream 收到会话事件时立刻通知 RoomFrame 拉一次对话（轮询仍兜底）。
+      if (req.method === 'GET' && route === '/ai-room-ui/events') {
+        const roomId = String(url.searchParams.get('roomId') || '')
+        const sessionId = String(url.searchParams.get('sessionId') || '')
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive', 'X-Accel-Buffering': 'no',
+        })
+        res.setTimeout?.(0)
+        res.write('retry: 1500\n\n')
+        let closed = false
+        const sendEvent = (event, data) => {
+          if (closed) return
+          try { res.write('event: ' + event + '\ndata: ' + JSON.stringify(data || {}) + '\n\n') } catch { /* closed */ }
+        }
+        let unsubscribe = null
+        try {
+          if (this.bridge && typeof this.bridge.subscribeChanges === 'function') {
+            unsubscribe = this.bridge.subscribeChanges(info => {
+              if (roomId && info.roomId !== roomId) return
+              if (sessionId && info.sessionId && info.sessionId !== sessionId) return
+              sendEvent('chat', info)
+            })
+          }
+        } catch { /* 无 bridge 时仅连接不推送 */ }
+        const ping = setInterval(() => { if (!closed) { try { res.write(': ping\n\n') } catch { /* closed */ } } }, 20000)
+        res.on('close', () => { closed = true; clearInterval(ping); try { unsubscribe?.() } catch { /* ignore */ } })
+        return
+      }
       if (req.method === 'GET' && route === '/ai-room-ui/ensure-file') {
         const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })

@@ -91,6 +91,8 @@ export class SessionBridge {
     this.sendRemoteFn = sendRemote || (() => {})
     /** roomId → Map<sessionId, binding>; binding = {abort, fingerprints, lastAssistantText, lastAssistantAt}. */
     this.bindings = new Map()
+    /** UI SSE 订阅：房间会话事件变化时通知（DSH 的 /ai-room-ui/events）。 */
+    this.changeListeners = new Set()
     /** sessionId → live assistant presentation (streaming reasoning / answer + turn start time). */
     this.live = new Map()
     /** Called after room session membership changes (used to scope room tools per Agent). */
@@ -282,6 +284,7 @@ export class SessionBridge {
         if (frame?.type !== 'event') continue
         const event = frame.event
         if (!event || typeof event.type !== 'string') continue
+        this.notifySessionChange(room, sessionId, 'chat')
         if (event.type === 'turn/start') { this.noteTurnStart(sessionId, event.time); continue }
         if (event.type === 'turn/end') {
           this.noteTurnEnd(sessionId)
@@ -833,6 +836,18 @@ export class SessionBridge {
 
   systemNote(room, text) {
     this.sendOutbound(room, { from: { id: 'system', name: 'ai-room', kind: 'system', side: 'local' }, kind: 'chat', text })
+  }
+
+  /** Subscribe to per-session changes for the DSH UI SSE route. Returns unsubscribe. */
+  subscribeChanges(fn) {
+    if (typeof fn !== 'function') return () => {}
+    this.changeListeners.add(fn)
+    return () => this.changeListeners.delete(fn)
+  }
+
+  notifySessionChange(room, sessionId, kind = 'chat') {
+    const info = { roomId: room?.id || '', sessionId: String(sessionId || ''), kind }
+    for (const fn of [...this.changeListeners]) { try { fn(info) } catch { /* 订阅者异常不影响主流程 */ } }
   }
 
   /** 广播本机成员状态（AI 名称、token 余量、两个开关），随开关变更与定时器调用。 */
