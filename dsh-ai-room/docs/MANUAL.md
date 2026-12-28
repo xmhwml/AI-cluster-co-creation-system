@@ -274,6 +274,11 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **RoomFrame**：新增 `useEffect` 建立 `EventSource('/ai-room-ui/events?...')`，收到 `chat` 就 `setChatTick` 触发一次 `session-chat`；组件卸载/切换会话关闭连接；SSE 不支持时保持原 1.5 秒轮询。
 - **测试**：`ui-routes-test` 新增 SSE 过滤/退订用例，34/34；其余测试全过。
 
+## 共享文件列表过滤内部文件（v1.11.16 起）
+
+- `runtime.listFiles` 与对等文件同步的 `isSkippedRel` 规则对齐：不列出 `.from` 暂存目录、根目录 `room-log.jsonl` 与 `transcript.md`（目录项也会过滤 `.from`），对方清单本来也跳过它们，现在两端看到的一致；直接从 `/api/read`、`/api/raw` 或聊天记录仍可拿到内容。
+- `panel-test` 文件列表断言增加「不含 room-log.jsonl/transcript.md」（29/29 总数不变）。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

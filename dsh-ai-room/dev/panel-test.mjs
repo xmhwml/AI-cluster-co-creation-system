@@ -86,7 +86,7 @@ try {
   nodeFs.writeFileSync(nodePath.join(folder, 'hello.txt'), '你好，共享文件', 'utf8')
   const files = await get('/api/files?roomId=' + encodeURIComponent(roomId))
   const read = await get('/api/read?roomId=' + encodeURIComponent(roomId) + '&path=hello.txt')
-  check('files list shows shared file with size/mtime', files.ok === true && files.entries.some(e => e.name === 'hello.txt' && Number(e.size) > 0 && Number(e.mtimeMs) > 0), JSON.stringify(files))
+  check('files list shows shared file with size/mtime (hides internal logs)', files.ok === true && files.entries.some(e => e.name === 'hello.txt' && Number(e.size) > 0 && Number(e.mtimeMs) > 0) && !files.entries.some(e => e.name === 'room-log.jsonl' || e.name === 'transcript.md'), JSON.stringify(files))
   check('file preview reads shared file', read.ok === true && read.content === '你好，共享文件', JSON.stringify(read))
   // 面板发送文件：POST /api/upload 写入共享文件夹（自动建目录），并能被房间文件接口读到
   const upName = '发给房主的文件.txt', upBody = '来自独立面板的文件'

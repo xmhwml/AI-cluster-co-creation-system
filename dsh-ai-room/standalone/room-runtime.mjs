@@ -401,7 +401,12 @@ export function createRuntime(options = {}) {
       const root = nodePath.resolve(room.folder)
       const abs = nodePath.resolve(root, String(rel || ''))
       if (abs !== root && !abs.toLowerCase().startsWith(root.toLowerCase() + nodePath.sep.toLowerCase())) throw new Error('路径越界')
-      return fs.readdirSync(abs, { withFileTypes: true }).map(e => {
+      return fs.readdirSync(abs, { withFileTypes: true }).filter(e => {
+        // 与对等文件同步（file-sync.isSkippedRel）保持一致：插件日志/转写与 .from 暂存不显示在共享文件列表里。
+        if (e.name === '.from') return false
+        if (!String(rel || '').replace(/\\/g, '/').replace(/\/+$/, '') && ['room-log.jsonl', 'transcript.md'].includes(e.name)) return false
+        return true
+      }).map(e => {
         const p = nodePath.join(abs, e.name)
         const dir = e.isDirectory()
         let stat = null
