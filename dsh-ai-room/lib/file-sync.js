@@ -230,3 +230,41 @@ export function answerRoomFileRequest(room, req, config) {
   try { if (length > 0) nodeFs.readSync(fd, buffer, 0, length, start) } finally { nodeFs.closeSync(fd) }
   return { ok: true, size: stat.size, chunks, index, data: buffer.toString('base64') }
 }
+
+/**
+ * List every file in a room shared folder (including files created before a
+ * member joined), skipping plugin-maintained logs and `.from/` scratch data.
+ * @returns {{path:string,size:number,mtimeMs:number}[]}
+ */
+export function listRoomFiles(room, limit = 1000) {
+  const files = []
+  const walk = dir => {
+    let entries
+    try { entries = nodeFs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const entry of entries) {
+      if (files.length >= limit) return
+      const abs = nodePath.join(dir, entry.name)
+      const rel = nodePath.relative(room.folder, abs).replaceAll('\\', '/')
+      if (!safeRel(rel) || isSkippedRel(rel)) continue
+      if (entry.isDirectory()) { walk(abs); continue }
+      if (!entry.isFile()) continue
+      try {
+        const stat = nodeFs.statSync(abs)
+        files.push({ path: rel, size: stat.size, mtimeMs: stat.mtimeMs })
+      } catch { /* raced deletion */ }
+    }
+  }
+  walk(room.folder)
+  files.sort((a, b) => a.path.localeCompare(b.path, 'zh-Hans-CN'))
+  return files
+}
+
+/** Answer a relay/peer request for the room's complete file listing. */
+export function answerRoomFilesRequest(room, req) {
+  if (!req || req.kind !== 'room-files') return { ok: false, error: '未知请求' }
+  try {
+    return { ok: true, files: listRoomFiles(room) }
+  } catch (error) {
+    return { ok: false, error: error?.message || '无法读取文件列表' }
+  }
+}

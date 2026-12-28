@@ -120,6 +120,42 @@ export function assistantTextOf(data) {
 }
 
 /**
+ * Attachment refs carried by one DSH message payload: content blocks like
+ * {type:'file'|'image', attachment:{attachmentId,name,bytes,...}}. Prefer the
+ * settled `message` (the `stream` repeats it), dedupe by id + media type.
+ * @returns {{kind:'file'|'image', ref:object, name:string, bytes:number, mediaType:string}[]}
+ */
+export function attachmentsOf(data, max = 16) {
+  const source = data && typeof data === 'object' && data.message && typeof data.message === 'object' ? data.message : data
+  const out = []
+  const seen = new Set()
+  const walk = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 8 || out.length >= max) return
+    if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return }
+    if (typeof node.attachmentId === 'string' && typeof node.bytes === 'number') {
+      const mediaType = typeof node.mediaType === 'string' ? node.mediaType : ''
+      const kind = mediaType !== '' ? 'image' : 'file'
+      const key = kind + ':' + node.attachmentId
+      if (!seen.has(key)) {
+        seen.add(key)
+        const ext = mediaType ? (mediaType.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '') : ''
+        const name = typeof node.name === 'string' && node.name.trim()
+          ? node.name.trim()
+          : (kind === 'image' ? 'image-' + node.attachmentId.slice(0, 8) + (ext ? '.' + ext : '') : 'file-' + node.attachmentId.slice(0, 8))
+        out.push({ kind, ref: node, name, bytes: Math.max(0, Math.floor(node.bytes)), mediaType })
+      }
+      return
+    }
+    for (const key of Object.keys(node)) {
+      const value = node[key]
+      if (value && typeof value === 'object') walk(value, depth + 1)
+    }
+  }
+  walk(source, 0)
+  return out
+}
+
+/**
  * Collect reasoning/thinking text: content blocks like {type:'reasoning', text} or
  * {type:'thinking', text}, plus a plain `reasoning` string field.
  */

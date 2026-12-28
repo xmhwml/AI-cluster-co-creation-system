@@ -217,6 +217,14 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **独立面板**：房间列表主标题显示房间名、下方显示「房号 …」；创建时可填房间名（房号仍随机生成）；详情页「改名」调用 `POST /api/rename`；`POST /api/create` 接受 `name`，`POST /api/join` 不再把成员昵称误当房间名。
 - **AI / MCP / 工具**：DSH 的 `room_manage` 新增 `action: "rename"`（`name` 必填）；独立 MCP 新增 `room_rename` 工具，`room_create`/`room_join` 支持 `name` 房间名；加入用的仍是 `room_id` 房号。
 
+## 对方查看/下载共享文件与用户发送的附件（v1.11.7 起）
+
+- **远程文件列表**：新增对等请求 `kind: 'room-files'`（`answerRoomFilesRequest` / `listRoomFiles`），返回房间共享文件夹的完整文件清单（路径、大小、mtime，跳过 `room-log.jsonl`、`transcript.md`、`.from/`，最多 1000 个）。只对已批准成员开放（沿用现有中继鉴权）。独立面板 `GET /api/files` 会合并「本机已有 + 对方清单」（目录优先，对方独有项带 `remote: true`）；MCP `room_files_list`、CLI `files` 同样合并。
+- **按需拉取/下载**：面板 `GET /api/raw?...&download=1` 增加 `Content-Disposition: attachment`；`/api/raw` 和 `/api/read` 在本机没有文件时调用 `pullFile` 经中继向房主/成员分块拉取；DSH 侧新增 `GET /ai-room-ui/ensure-file?roomId=&path=`，RoomFrame 点击文件链接前先确保本地有文件（含加入前/对方生成的文件），再用原生右侧栏打开；MCP `room_files_read` / CLI `read` 走 `readFileWithRemote`。远程清单缓存 2.5 秒、失败后 12 秒内不重复等待超时。
+- **加入前已有文件**：不再依赖文件变更公告；新成员打开面板文件列表或调用 MCP/CLI 列表即可看到房主共享文件夹里的旧文件并下载，无需房主重新发送。
+- **用户发送的附件**：`followStream` 用 `attachmentsOf()` 从 DSH `user/message` 的 `file`/`image` 内容块提取附件引用；`saveUserAttachments` 通过宿主 `attachments` 服务（`fileHostPath` / `readFileStream` / `readImage`）复制到 `<共享文件夹>/发送的文件/<文件名>`（同名不同内容自动带附件 id 短哈希），并追加 `[文件名](<相对路径>)` 或 `![图片](<相对路径>)` 到房间消息文本；`readSessionChat` 读取本地对话时也补上同样链接。用户发的文件因此进入共享文件夹、随文件同步广播，对方可在聊天里点开/显示图片，也能在文件列表下载。
+- **限制**：单文件下载受 `maxFileMB`（默认 64MB）限制；远程列表最多 1000 个文件；附件复制失败只记日志，不阻塞房间消息与 AI 回复。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

@@ -4,9 +4,25 @@
 
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
-import { assistantTextOf, assistantThinkingOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
+import { assistantTextOf, assistantThinkingOf, attachmentsOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 import { selectorTargetIds } from './permissions.js'
 import { cleanRoomName } from './room-core.js'
+
+/** 用户通过 DSH 输入框发送的文件/图片：复制到共享文件夹的这个子目录，再以共享文件链接进房间。 */
+const ATTACHMENT_DIR = '发送的文件'
+
+/** 附件文件名只保留可安全放进 Markdown 链接/共享文件夹的形式。 */
+function attachmentName(value, fallback = '附件') {
+  let base = String(value || '').replaceAll('\\', '/').split('/').pop() || ''
+  base = base.replace(/[\u0000-\u001f\u007f<>:"|?*#%]/g, '_').replace(/^\.+/, '').trim()
+  base = [...base].slice(0, 100).join('')
+  return base || fallback
+}
+
+function attachmentStemExt(name) {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+}
 
 /** DSH 运行时上下文注入的特征标记：这些「用户消息」是宿主注入的上下文，绝不能广播进房间。 */
 const CONTEXT_MARKERS = [
@@ -180,6 +196,78 @@ export class SessionBridge {
     if (binding) { try { binding.abort.abort() } catch { /* gone */ } map.delete(sessionId) }
   }
 
+  /** 附件在共享文件夹里的落点：优先原名；同名但大小不同则带附件 id 短哈希，避免覆盖。 */
+  attachmentRel(room, item) {
+    const name = attachmentName(item.name)
+    const baseRel = `${ATTACHMENT_DIR}/${name}`
+    try {
+      const stat = nodeFs.statSync(nodePath.join(room.folder, baseRel))
+      if (stat.isFile() && stat.size === item.bytes) return baseRel
+      const [stem, ext] = attachmentStemExt(name)
+      return `${ATTACHMENT_DIR}/${stem}-${sha1(String(item.ref?.attachmentId || '')).slice(0, 8)}${ext}`
+    } catch {
+      return baseRel
+    }
+  }
+
+  /** 已保存附件的 Markdown 链接（相对共享文件夹路径）；文件不在本地时返回空串。 */
+  attachmentLink(room, item) {
+    const rel = this.attachmentRel(room, item)
+    if (!nodeFs.existsSync(nodePath.join(room.folder, rel))) return ''
+    const label = attachmentName(item.name, '附件').replace(/[\[\]]/g, '_')
+    return `${item.kind === 'image' ? '!' : ''}[${label}](<${rel}>)`
+  }
+
+  /** 把用户通过 DSH 输入框发送的附件复制进房间共享文件夹（随后由文件同步广播/可按需拉取）。 */
+  async saveUserAttachments(room, items = []) {
+    const saved = []
+    const attachments = this.ctx.attachments
+    if (!attachments || !Array.isArray(items) || items.length === 0) return saved
+    for (const item of items) {
+      try {
+        const rel = this.attachmentRel(room, item)
+        const abs = nodePath.join(room.folder, rel)
+        let existing = null
+        try { existing = nodeFs.statSync(abs) } catch { /* missing */ }
+        if (existing && existing.isFile() && existing.size === item.bytes) { saved.push({ item, rel }); continue }
+        nodeFs.mkdirSync(nodePath.dirname(abs), { recursive: true })
+        const temp = `${abs}.part-${process.pid}-${Date.now()}`
+        let wrote = false
+        if (item.kind === 'image' && typeof attachments.readImage === 'function') {
+          const stored = await attachments.readImage(item.ref)
+          if (!stored?.data) throw new Error('读取图片附件失败')
+          nodeFs.writeFileSync(temp, Buffer.from(stored.data))
+          wrote = true
+        } else {
+          const hostPath = typeof attachments.fileHostPath === 'function' ? attachments.fileHostPath(item.ref) : undefined
+          if (hostPath && nodeFs.existsSync(hostPath)) {
+            nodeFs.copyFileSync(hostPath, temp)
+            wrote = true
+          } else if (typeof attachments.readFileStream === 'function') {
+            const out = nodeFs.createWriteStream(temp)
+            try {
+              for await (const chunk of attachments.readFileStream(item.ref)) {
+                if (!out.write(Buffer.from(chunk))) await new Promise(resolve => out.once('drain', resolve))
+              }
+              await new Promise((resolve, reject) => out.end(error => (error ? reject(error) : resolve())))
+              wrote = true
+            } catch (error) {
+              try { out.destroy() } catch { /* ignore */ }
+              throw error
+            }
+          }
+        }
+        if (!wrote) throw new Error('宿主不支持读取该附件')
+        nodeFs.renameSync(temp, abs)
+        room.suppress?.set?.(rel, Date.now() + 4000)
+        saved.push({ item, rel })
+      } catch (error) {
+        this.log.warn('ai-room attachment copy failed', error?.message || error)
+      }
+    }
+    return saved
+  }
+
   /** Follow one Session log and mirror local user/assistant messages into the room. */
   async followStream(room, sessionId, binding) {
     const signal = binding.abort.signal
@@ -201,24 +289,33 @@ export class SessionBridge {
           continue
         }
         if (event.type === 'user/message') {
-          const text = textOf(event.data)
+          const rawText = textOf(event.data)
+          const attachments = attachmentsOf(event.data)
           // 运行时上下文注入（system-reminder/技能表/记忆等）不入房。
-          if (!text || isContextNoise(text)) continue
-          const fp = sha1(text)
-          if (binding.aiFingerprints.has(fp)) {
+          if ((!rawText && attachments.length === 0) || (rawText && isContextNoise(rawText))) continue
+          const fp = rawText ? sha1(rawText) : ''
+          if (fp && binding.aiFingerprints.has(fp)) {
             // 这是「对方 AI 输出」的注入：开启静默窗——本机 AI 的反应只留在本地，不广播，防止双机 AI 接龙烧 token。
             binding.suppressUntil = Date.now() + 600000
             continue
           }
-          if (binding.fingerprints.has(fp)) {
+          if (fp && binding.fingerprints.has(fp)) {
             // 对方用户请求（或历史记录）的注入：恢复正常广播。
             binding.suppressUntil = 0
             continue
           }
           // 未知来源的房间前缀文本（如用户手动粘贴）不广播。
-          if (text.startsWith('【房间')) continue
+          if (rawText.startsWith('【房间')) continue
           // 本机用户自己说话：恢复正常广播。
           binding.suppressUntil = 0
+          // 用户通过 DSH 输入框发送的附件：复制到共享文件夹，并把共享文件链接带进房间消息。
+          const saved = attachments.length ? await this.saveUserAttachments(room, attachments) : []
+          const linkLines = saved.map(({ item, rel }) => {
+            const label = attachmentName(item.name).replace(/[\[\]]/g, '_')
+            return `${item.kind === 'image' ? '!' : ''}[${label}](<${rel}>)`
+          })
+          const text = [rawText, ...linkLines].filter(Boolean).join('\n\n')
+          if (!text) continue
           // 命令唤醒：按本机「唤醒对方AI」选择器，把唤醒目标成员带在消息上。
           const wake = this.wakeTargets(room)
           const stored = this.sendOutbound(room, {
@@ -543,9 +640,11 @@ export class SessionBridge {
       if (!ev || typeof ev.type !== 'string') continue
       const seq = Number(ev.seq) || 0
       const ts = Number(ev.time) || 0
-      if (ev.type === 'user/message') {
-        const text = textOf(ev.data)
-        if (!text || isContextNoise(text)) continue
+    if (ev.type === 'user/message') {
+      let text = textOf(ev.data)
+      const attachmentLinks = attachmentsOf(ev.data).map(item => this.attachmentLink(room, item)).filter(Boolean)
+      if (attachmentLinks.length) text = [text, ...attachmentLinks].filter(Boolean).join('\n\n')
+      if (!text || isContextNoise(text)) continue
         if (text.startsWith(HANDOVER_MARK)) {
           messages.push({
             seq, ts, kind: 'note',

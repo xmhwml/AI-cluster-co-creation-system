@@ -10,7 +10,7 @@
 import nodeFs from 'node:fs'
 import { RoomHub, cleanRoomName, isPlaceholderRoomTitle, nextDefaultRoomName, validateRoomName } from './lib/room-core.js'
 import { SessionBridge } from './lib/session-bridge.js'
-import { FileSync, answerRoomFileRequest } from './lib/file-sync.js'
+import { FileSync, answerRoomFileRequest, answerRoomFilesRequest } from './lib/file-sync.js'
 import { RouteServer } from './lib/transport-server.js'
 import { Dialer } from './lib/transport-client.js'
 import { Relay } from './lib/relay.js'
@@ -22,7 +22,7 @@ import { deriveRoomKey, passwordStrengthError, generateStrongPassword } from './
 import { path as nodePath, uid, strongRoomId, roomIdStrengthError } from './lib/util.js'
 
 /** Service keys this plugin needs; inactive when any is absent. */
-export const inject = ['webServer', 'sessionController', 'tools', 'systemPrompt', 'timer', 'workspaceRegistry', 'agents']
+export const inject = ['webServer', 'sessionController', 'tools', 'systemPrompt', 'timer', 'workspaceRegistry', 'agents', 'attachments']
 
 /** Loader row config; validated loosely here so no schemasty import is needed. */
 function normalizeConfig(raw) {
@@ -271,6 +271,22 @@ export async function apply(ctx, rawConfig) {
   }
   const readSessionChat = (room, sessionId, options) => bridge.readSessionChat(room, sessionId, options)
   const readSessionLive = (room, sessionId) => bridge.readSessionLive(room, sessionId)
+  /** 按需拿到房间共享文件夹里的文件：本机没有就从对方拉取（聊天里点对方文件、含加入前就有的文件）。 */
+  const ensureRoomFile = async (room, rawPath) => {
+    const raw = String(rawPath || '').trim()
+    if (!raw) throw new Error('缺少文件路径')
+    const root = nodePath.resolve(room.folder)
+    const abs = nodePath.resolve(nodePath.isAbsolute(raw) ? raw : nodePath.join(root, raw))
+    const lowerRoot = root.toLowerCase()
+    const lowerAbs = abs.toLowerCase()
+    if (lowerAbs !== lowerRoot && !lowerAbs.startsWith(lowerRoot + nodePath.sep.toLowerCase())) throw new Error('文件不在房间共享文件夹内')
+    const rel = nodePath.relative(root, abs).replaceAll('\\', '/')
+    let stat = null
+    try { stat = nodeFs.statSync(abs) } catch { /* missing locally */ }
+    if (!stat || !stat.isFile()) await filesync.pullOne(room, rel)
+    stat = nodeFs.statSync(abs)
+    return { path: abs, rel, size: stat.size }
+  }
   /** 在房间工作区里新建一个对话，并设为接收房间消息的主对话。 */
   const createRoomSession = async room => {
     await ensureWorkspace(room)
@@ -382,6 +398,7 @@ export async function apply(ctx, rawConfig) {
     readMessages: (room, max, before) => hub.readChats(room, max, before),
     readSessionChat,
     readSessionLive,
+    ensureRoomFile,
     createRoomSession,
     setPrimarySession,
     deleteSession: deleteRoomSession,
@@ -454,6 +471,10 @@ export async function apply(ctx, rawConfig) {
       if (!bridge.isSenderAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
       if (inner.req && inner.req.kind === 'room-file') {
         reply(answerRoomFileRequest(room, inner.req, config))
+        return
+      }
+      if (inner.req && inner.req.kind === 'room-files') {
+        reply(answerRoomFilesRequest(room, inner.req))
         return
       }
       const res = await import('./lib/peer-files.js').then(m => m.handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId))

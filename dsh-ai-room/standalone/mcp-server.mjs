@@ -40,8 +40,8 @@ const toolDefs = [
   { name: 'room_set_name', description: '设置本端昵称（成员列表与发出的消息里显示的名字），立即对房间所有成员生效', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '1-24 个字符' } }, required: ['name'] } },
   { name: 'room_send', description: '向房间发一条消息（所有成员可见；词元工坊一侧的 AI 会像收到普通请求一样处理）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' } }, required: ['text'] } },
   { name: 'room_messages', description: '读取房间里我上次之后的新消息（对话/文件事件/系统提示），轮询建议间隔 5-15 秒', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, since_seq: { type: 'number', description: '上次读到的 seq；省略则从当前最新开始' } } } },
-  { name: 'room_files_list', description: '列出房间共享文件夹（本机副本）的内容', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
-  { name: 'room_files_read', description: '读取房间共享文件夹（本机副本）里的一个文本文件（≤256KB）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
+  { name: 'room_files_list', description: '列出房间共享文件夹（本机已有 + 对方共享的文件，含加入房间之前就有的文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
+  { name: 'room_files_read', description: '读取房间共享文件夹里的一个文本文件（≤256KB；本机没有时会先从对方按需拉取）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
   { name: 'room_peer_list', description: '请对方列出其允许读取的目录（对方需开启《允许对方AI读取电脑文件》）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
   { name: 'room_peer_read', description: '读取对方电脑上允许范围内的一个文件（结果自动落到本机房间文件夹 .from/ 下）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true }, peer: { type: 'string' } }, required: ['path'] } },
   { name: 'room_toggle', description: '设置本机权限选择：wake（唤醒AI：我发消息时叫醒哪些对方 AI；选中谁就会真的叫醒谁）/ allowPeerRead（允许谁读取本机文件）/ readScope（workspace 共享工作区 / computer 整台电脑）。值：none 无 / all 全选 / members:<成员id,成员id> 各个用户（可多选）。bearToken 已废弃（旧版兼容，不再生效）。', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, key: { type: 'string', enum: ['wake', 'bearToken', 'allowPeerRead', 'readScope'] }, value: { type: 'string' } }, required: ['key', 'value'] } },
@@ -123,11 +123,11 @@ async function callTool(name, args = {}) {
       return dataResult(lines.join('\n') || '(暂无聊天记录)', { ok: true, messages })
     }
     case 'room_files_list': {
-      const entries = runtime.listFiles(args.room_id, args.path || '')
-      return dataResult(entries.map(e => (e.dir ? '[目录] ' : '') + e.name).join('\n') || '(空)', { ok: true, entries, path: args.path || '' })
+      const entries = await runtime.listFilesWithRemote(args.room_id, args.path || '')
+      return dataResult(entries.map(e => (e.dir ? '[目录] ' : '') + e.name + (e.remote && !e.dir ? '（对方）' : '')).join('\n') || '(空)', { ok: true, entries, path: args.path || '' })
     }
     case 'room_files_read': {
-      const value = runtime.readFile(args.room_id, String(args.path || ''))
+      const value = await runtime.readFileWithRemote(args.room_id, String(args.path || ''))
       if (value.tooLarge) return dataResult(`文件过大（${value.size} 字节），无法直接读取`, { ok: true, tooLarge: true, size: value.size, hint: value.hint || '', path: String(args.path || '') })
       return dataResult(value.content || '(空文件)', { ok: true, content: value.content || '', size: value.size, path: String(args.path || '') })
     }

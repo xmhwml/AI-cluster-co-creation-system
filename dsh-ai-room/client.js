@@ -84,10 +84,17 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
     }
 
     /** 打开本地文件：优先用 DSH 原生右侧栏（文件预览/编辑器），与原生聊天一致。 */
-    function openHostFile(rawPath, sessionId, roomFolder) {
+    async function openHostFile(rawPath, sessionId, roomFolder, roomId = '') {
       const raw = String(rawPath == null ? '' : rawPath).trim()
       if (!raw) return
-      const abs = resolveRoomPath(roomFolder, raw)
+      let abs = resolveRoomPath(roomFolder, raw)
+      // 对方发来/加入前就有的文件：本机还没有时先让插件从对方按需拉取，再用原生右侧栏打开。
+      if (roomId && hostSidebarRight) {
+        try {
+          const v = await api('/ensure-file?roomId=' + encodeURIComponent(roomId) + '&path=' + encodeURIComponent(raw))
+          if (v && typeof v.path === 'string' && v.path) abs = v.path
+        } catch { /* 不在共享文件夹或对方不可达：按原路径尝试 */ }
+      }
       try {
         if (hostSidebarRight && sessionId && abs) {
           hostSidebarRight.openResource(dshFileResourceAddress(sessionId, abs))
@@ -419,7 +426,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         // 原生 Markdown 以字符串路径调用 openFile(path, options)；兼容对象形式。
         openFile: (fileOrPath) => {
           const raw = typeof fileOrPath === 'string' ? fileOrPath : (fileOrPath && fileOrPath.path)
-          openHostFile(raw, sessionId, roomFolder)
+          return openHostFile(raw, sessionId, roomFolder, roomId)
         },
         fileImages: markdownFileImages,
       } : null
@@ -432,7 +439,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           if (!raw || !looksLikeFilePath(raw)) return undefined
           const url = mediaUrlForPath(resolveRoomPath(roomFolder, raw))
           if (!url) return undefined
-          return { title: raw, label: '打开 ' + raw, open: () => openHostFile(raw, sessionId, roomFolder) }
+        return { title: raw, label: '打开 ' + raw, open: () => openHostFile(raw, sessionId, roomFolder, roomId) }
         },
       } : undefined
       React.useEffect(() => {

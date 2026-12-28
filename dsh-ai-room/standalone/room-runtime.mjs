@@ -3,7 +3,7 @@
 import nodePath from 'node:path'
 import { RoomHub, cleanRoomName, validateRoomName } from '../lib/room-core.js'
 import { Relay } from '../lib/relay.js'
-import { FileSync, answerRoomFileRequest } from '../lib/file-sync.js'
+import { FileSync, answerRoomFileRequest, answerRoomFilesRequest } from '../lib/file-sync.js'
 import { deriveRoomKey, passwordStrengthError } from '../lib/crypto.js'
 import { roomIdStrengthError } from '../lib/util.js'
 import { applyPeerResponse, handlePeerRequest } from '../lib/peer-files.js'
@@ -89,6 +89,9 @@ export function createRuntime(options = {}) {
     return false
   }
   const joinTimers = new Map()
+  /** 远程文件列表缓存：成功缓存 2.5 秒，失败后 12 秒内复用旧列表/不再等待超时。 */
+  const remoteFileCache = new Map()
+  const remoteFileMiss = new Map()
   const stopJoinLoop = room => {
     const timer = joinTimers.get(room.id)
     if (timer) { clearInterval(timer); joinTimers.delete(room.id) }
@@ -184,6 +187,10 @@ export function createRuntime(options = {}) {
       if (!isAllowed(room, fromMemberId)) { reply({ ok: false, error: '对方尚未获房主批准' }); return }
       if (inner.req && inner.req.kind === 'room-file') {
         reply(answerRoomFileRequest(room, inner.req, config))
+        return
+      }
+      if (inner.req && inner.req.kind === 'room-files') {
+        reply(answerRoomFilesRequest(room, inner.req))
         return
       }
       const res = handlePeerRequest(room, config, hub.memberId, inner.req, fromMemberId)
@@ -395,6 +402,72 @@ export function createRuntime(options = {}) {
         } catch (error) { lastError = error }
       }
       throw lastError || new Error('本机没有该文件，且没有可拉取的对方成员')
+    },
+    /** 向对方要房间共享文件夹的完整文件列表（含加入前就有的文件）。 */
+    async remoteFiles(roomId) {
+      const room = runtime.getRoom(roomId)
+      if (!room) throw new Error('房间不存在')
+      if (room.kicked) throw new Error('已被房主移出房间')
+      if (room.ownerId && room.ownerId !== hub.memberId && !room.approved) throw new Error('尚未获房主批准')
+      if (room.relayConnected === false) throw new Error('中继未连接')
+      const cacheKey = String(room.id)
+      const cached = remoteFileCache.get(cacheKey)
+      if (cached && Date.now() - cached.at < 2500) return cached.files
+      if (Date.now() - (remoteFileMiss.get(cacheKey) || 0) < 12000) {
+        if (cached) return cached.files
+        throw new Error('对方暂时不可达')
+      }
+      const candidates = [...(room.members && typeof room.members.values === 'function' ? room.members.values() : [])]
+        .filter(m => m && m.id !== hub.memberId)
+      if (room.ownerId && room.ownerId !== hub.memberId) {
+        candidates.sort((a, b) => (a.id === room.ownerId ? -1 : 0) - (b.id === room.ownerId ? -1 : 0))
+      }
+      let lastError = null
+      for (const peer of candidates) {
+        try {
+          const res = await relay.request(room, peer.id, { kind: 'room-files' }, 5000)
+          if (res?.ok && Array.isArray(res.files)) {
+            remoteFileCache.set(cacheKey, { at: Date.now(), files: res.files })
+            remoteFileMiss.delete(cacheKey)
+            return res.files
+          }
+          lastError = new Error(res?.error || '对方未返回文件列表')
+        } catch (error) { lastError = error }
+      }
+      remoteFileMiss.set(cacheKey, Date.now())
+      throw lastError || new Error('没有可获取文件列表的对方成员')
+    },
+    /** 文件列表 = 本机已有 + 对方共享文件夹（合并、目录优先）；对方不可达时退回本机列表。 */
+    async listFilesWithRemote(roomId, rel = '') {
+      let local = []
+      try { local = runtime.listFiles(roomId, rel) } catch { /* 目录可能只存在于对方 */ }
+      let remote = []
+      try { remote = await runtime.remoteFiles(roomId) } catch { /* 中继不可用时只显示本机 */ }
+      const dir = String(rel || '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+      const prefix = dir ? dir + '/' : ''
+      const merged = new Map()
+      for (const entry of local) merged.set(entry.name, { name: entry.name, dir: entry.dir === true })
+      for (const file of remote) {
+        const relPath = String(file.path || '').replaceAll('\\', '/')
+        if (!relPath.startsWith(prefix)) continue
+        const rest = relPath.slice(prefix.length)
+        if (!rest) continue
+        const parts = rest.split('/')
+        const name = parts[0]
+        if (!name) continue
+        const isDir = parts.length > 1
+        const before = merged.get(name)
+        if (!before) merged.set(name, { name, dir: isDir, remote: true, ...(isDir ? {} : { size: Number(file.size) || 0 }) })
+        else if (isDir && !before.dir) merged.set(name, { ...before, dir: true })
+      }
+      return [...merged.values()].sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || a.name.localeCompare(b.name, 'zh-Hans-CN'))
+    },
+    /** 读取共享文件（本机没有时先拉取，再按文本返回；供面板/MCP/CLI 查看对方发来的文件）。 */
+    async readFileWithRemote(roomId, rel = '') {
+      try { return runtime.readFile(roomId, rel) } catch {
+        await runtime.pullFile(roomId, rel)
+        return runtime.readFile(roomId, rel)
+      }
     },
     peerRequest(roomId, targetMemberId, req) {
       const room = runtime.getRoom(roomId)

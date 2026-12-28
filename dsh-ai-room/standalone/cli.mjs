@@ -124,15 +124,15 @@ try {
     if (!found.length) console.log('（等待超时，没有新消息）')
     for (const m of found) printMessage(m)
     console.log(`当前最新 seq=${runtime.currentSeq(room.id)}`)
-  } else if (cmd === 'files') {
-    const room = roomArg()
-    if (!room) throw new Error('没有该房间，先 join')
-    const entries = runtime.listFiles(room.id, args[1] || '')
-    for (const e of entries) console.log((e.dir ? '[目录] ' : '') + e.name)
-  } else if (cmd === 'read') {
-    const room = roomArg()
-    if (!room) throw new Error('没有该房间，先 join')
-    const v = runtime.readFile(room.id, args[1] || '')
+    } else if (cmd === 'files') {
+      const room = roomArg()
+      if (!room) throw new Error('没有该房间，先 join')
+      const entries = await runtime.listFilesWithRemote(room.id, args[1] || '')
+      for (const e of entries) console.log((e.dir ? '[目录] ' : '') + e.name + (e.remote && !e.dir ? '（对方）' : ''))
+    } else if (cmd === 'read') {
+      const room = roomArg()
+      if (!room) throw new Error('没有该房间，先 join')
+      const v = await runtime.readFileWithRemote(room.id, args[1] || '')
     if (v.tooLarge) console.log(`文件过大（${v.size} 字节）`)
     else console.log(v.content)
   } else if (cmd === 'toggle') {

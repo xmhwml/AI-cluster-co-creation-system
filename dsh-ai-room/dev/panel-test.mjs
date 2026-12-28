@@ -78,6 +78,9 @@ try {
   check('panel page renders chat image/file + native-style thinking + in-page preview helpers', pageHtml.includes('function msgHtml') && pageHtml.includes('/api/raw?roomId=') && pageHtml.includes('msg-img') && pageHtml.includes('function thinkHtml') && pageHtml.includes('msg-think-preview') && pageHtml.includes('function openAsset') && pageHtml.includes('data-rel='))
   // 面板加入房主的房间 → 审批 → 双向聊天
   const hostRoom = host.createRoom({ roomId: 'PANELTEST9', password: '', name: '绘画' })
+  nodeFs.mkdirSync(nodePath.join(hostRoom.folder, 'before-join'), { recursive: true })
+  nodeFs.writeFileSync(nodePath.join(hostRoom.folder, 'before-join', 'old-note.txt'), '加入前就有的文件', 'utf8')
+  nodeFs.writeFileSync(nodePath.join(hostRoom.folder, 'before-join', 'read-me.txt'), '来自对方的文本', 'utf8')
   const joined = await post('/api/join', { roomId: 'PANELTEST9', password: '' })
   check('join room via panel', joined.ok === true, JSON.stringify(joined))
   let pendingId = null
@@ -111,6 +114,13 @@ try {
     if (hostSawName === '绘画·改') break
   }
   check('room rename propagates to the other side', hostSawName === '绘画·改', hostSawName)
+  const beforeList = await get('/api/files?roomId=PANELTEST9&path=' + encodeURIComponent('before-join'))
+  check('panel lists pre-join owner files from remote', beforeList.ok === true && beforeList.entries.some(e => e.name === 'old-note.txt' && e.remote === true), JSON.stringify(beforeList))
+  const beforeRead = await get('/api/read?roomId=PANELTEST9&path=' + encodeURIComponent('before-join/read-me.txt'))
+  check('panel reads pre-join owner text by pulling on demand', beforeRead.ok === true && beforeRead.content === '来自对方的文本', JSON.stringify(beforeRead))
+  const beforeRaw = await fetch(base + '/api/raw?roomId=PANELTEST9&path=' + encodeURIComponent('before-join/old-note.txt') + '&download=1')
+  const beforeRawText = await beforeRaw.text()
+  check('panel downloads pre-join owner file with attachment header', beforeRaw.status === 200 && beforeRawText === '加入前就有的文件' && /attachment/.test(beforeRaw.headers.get('content-disposition') || ''), beforeRaw.status + ' ' + (beforeRaw.headers.get('content-disposition') || ''))
   const joinedToggles = (await get('/api/state')).rooms.find(r => r.roomId === 'PANELTEST9')?.toggles || {}
   check('joined room defaults wake=all and no bearToken', joinedToggles.wake === 'all' && joinedToggles.bearToken === undefined, JSON.stringify(joinedToggles))
   host.send('PANELTEST9', '房主发来的消息', 'chat', '房主')

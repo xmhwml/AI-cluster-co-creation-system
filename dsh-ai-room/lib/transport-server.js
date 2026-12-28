@@ -120,15 +120,27 @@ export class RouteServer {
       const result = await this.actions.readSessionChat(room, sessionId, { max, beforeSeq })
       return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq, running: result.running === true })
     }
-    if (req.method === 'GET' && route === '/ai-room-ui/session-live') {
-      const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
-      if (!room) return respondJson(res, 404, { error: 'room not found' })
-      const sessionId = String(url.searchParams.get('sessionId') || '')
-      if (!sessionId) return respondJson(res, 400, { error: 'sessionId required' })
-      const result = await this.actions.readSessionLive(room, sessionId)
-      return respondJson(res, 200, { ok: true, ...result })
-    }
-    const body = await this.json(req, res); if (!body) return
+      if (req.method === 'GET' && route === '/ai-room-ui/session-live') {
+        const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const sessionId = String(url.searchParams.get('sessionId') || '')
+        if (!sessionId) return respondJson(res, 400, { error: 'sessionId required' })
+        const result = await this.actions.readSessionLive(room, sessionId)
+        return respondJson(res, 200, { ok: true, ...result })
+      }
+      if (req.method === 'GET' && route === '/ai-room-ui/ensure-file') {
+        const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+        if (!room) return respondJson(res, 404, { error: 'room not found' })
+        const raw = String(url.searchParams.get('path') || '')
+        if (!raw) return respondJson(res, 400, { error: 'path required' })
+        try {
+          const result = await this.actions.ensureRoomFile(room, raw)
+          return respondJson(res, 200, { ok: true, ...result })
+        } catch (error) {
+          return respondJson(res, 404, { error: error?.message || String(error) })
+        }
+      }
+      const body = await this.json(req, res); if (!body) return
     try {
       if (req.method === 'POST' && route === '/ai-room-ui/create') {
         const roomId = typeof body.roomId === 'string' && body.roomId.trim() !== '' ? body.roomId.trim() : undefined

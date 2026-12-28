@@ -124,9 +124,13 @@ html[data-theme="light"] .perm-opt.on { background:#ece8ff; }
 .side { display:flex; flex-direction:column; gap:8px; }
 .card.mini { padding:10px 11px; border-radius:11px; }
 .path { font-size:11px; color:var(--text); word-break:break-all; background:var(--input); border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:7px; line-height:1.5; }
-.files { display:flex; flex-direction:column; gap:2px; max-height:130px; overflow:auto; }
-.file-row { display:flex; gap:6px; align-items:center; background:transparent; border:none; color:var(--text); text-align:left; padding:4px 5px; border-radius:6px; cursor:pointer; font-size:12px; }
-.file-row:hover { background:var(--hover); }
+  .files { display:flex; flex-direction:column; gap:2px; max-height:130px; overflow:auto; }
+  .file-item { display:flex; align-items:center; gap:4px; min-width:0; }
+  .file-row { display:flex; gap:6px; align-items:center; background:transparent; border:none; color:var(--text); text-align:left; padding:4px 5px; border-radius:6px; cursor:pointer; font-size:12px; }
+  .file-item .file-row { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-row:hover { background:var(--hover); }
+  .file-dl { flex:none; font-size:11px; color:var(--muted); text-decoration:none; padding:2px 4px; border-radius:5px; }
+  .file-dl:hover { color:var(--text); background:var(--hover); }
 .members { display:flex; flex-direction:column; gap:4px; max-height:130px; overflow:auto; }
 .member-row { display:flex; align-items:center; gap:6px; font-size:12px; }
 .dot { width:6px; height:6px; border-radius:50%; background:#838c9c; flex:0 0 auto; }
@@ -639,7 +643,9 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     box.innerHTML = entries.map(function (e) {
       var p = joinPath(filesPath, e.name);
       if (e.dir) return '<button class="file-row" data-action="open-dir" data-path="' + esc(p) + '">📁 ' + esc(e.name) + '</button>';
-      return '<button class="file-row" data-action="preview-file" data-path="' + esc(p) + '">📄 ' + esc(e.name) + '</button>';
+      var href = '/api/raw?roomId=' + enc(detailId) + '&path=' + enc(p) + '&download=1';
+      return '<div class="file-item"><button class="file-row" data-action="preview-file" data-path="' + esc(p) + '">📄 ' + esc(e.name) + (e.remote ? ' <span class="tag">对方</span>' : '') + '</button>' +
+        '<a class="file-dl" href="' + esc(href) + '" target="_blank" rel="noopener" download title="下载到本机浏览器下载目录">下载</a></div>';
     }).join('');
   }
   function loadChats() { if (!detailId) return Promise.resolve(); return dataChats(detailId).then(function (d) { chats = (d && d.messages) || []; renderChats(); }); }
@@ -747,8 +753,8 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       var parts = filesPath.split('/'); parts.pop(); p = loadFiles(parts.join('/'));
     } else if (action === 'preview-file') {
       var path = el.getAttribute('data-path');
-      if (isImageTarget(path)) {
-        openAsset(path, true);
+      if (isImageTarget(path) || !isTextAsset(path)) {
+        openAsset(path, isImageTarget(path));
       } else {
         p = dataRead(detailId, path).then(function (d) {
           $('#pTitle').textContent = path;

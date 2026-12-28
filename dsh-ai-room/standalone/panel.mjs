@@ -80,17 +80,25 @@ const server = nodeHttp.createServer(async (req, res) => {
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) return send(res, 200, html, 'text/html; charset=utf-8')
     if (req.method === 'GET' && p === '/api/state') return send(res, 200, { ok: true, memberId: runtime.memberId, memberName: runtime.displayName, rooms: runtime.status(), version: PANEL_VERSION, autoUpdate: readAutoUpdateState() })
     if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200) })
-    if (req.method === 'GET' && p === '/api/files') return send(res, 200, { ok: true, entries: runtime.listFiles(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })
-    if (req.method === 'GET' && p === '/api/read') return send(res, 200, { ok: true, ...runtime.readFile(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '') })
+    if (req.method === 'GET' && p === '/api/files') {
+      const entries = await runtime.listFilesWithRemote(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '')
+      return send(res, 200, { ok: true, entries })
+    }
+    if (req.method === 'GET' && p === '/api/read') {
+      const value = await runtime.readFileWithRemote(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '')
+      return send(res, 200, { ok: true, ...value })
+    }
     if (req.method === 'GET' && p === '/api/raw') {
       const roomId = String(url.searchParams.get('roomId') || '')
       const rel = String(url.searchParams.get('path') || '')
       try {
         let file
         try { file = runtime.resolveFile(roomId, rel) } catch { file = await runtime.pullFile(roomId, rel) }
+        const download = url.searchParams.get('download') === '1'
         res.writeHead(200, {
           'Content-Type': mimeTypeOf(file.abs), 'Content-Length': file.size, 'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
+          ...(download ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(nodePath.basename(file.abs)) } : {}),
         })
         nodeFs.createReadStream(file.abs).pipe(res)
       } catch (error) {
