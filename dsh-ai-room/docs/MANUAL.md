@@ -279,6 +279,13 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - `runtime.listFiles` 与对等文件同步的 `isSkippedRel` 规则对齐：不列出 `.from` 暂存目录、根目录 `room-log.jsonl` 与 `transcript.md`（目录项也会过滤 `.from`），对方清单本来也跳过它们，现在两端看到的一致；直接从 `/api/read`、`/api/raw` 或聊天记录仍可拿到内容。
 - `panel-test` 文件列表断言增加「不含 room-log.jsonl/transcript.md」（29/29 总数不变）。
 
+## DSH 状态变化实时推送（v1.11.17 起）
+
+- `SessionBridge.sendState(room)` 在发送对端状态后调用 `notifySessionChange(room, '', 'state')`。
+- `/ai-room-ui/events` 按 `info.kind` 推 `event: state`（其余仍 `event: chat`）；`sessionId` 过滤对 state 放行（`info.sessionId` 为空），roomId 过滤保留。
+- `RoomFrame` 新增 `stateTick` state（追加在 `chatTick` 之后，不改已有 hooks 位置）；SSE `state` 事件 `setStateTick`；`loadState` effect 依赖 `[sessionId, stateTick]`，立即重拉 `/state`；`setRoom` 对 JSON 比较不变则跳过渲染。状态轮询 3 秒仍作兜底。
+- 测试：`ui-routes-test` SSE 用例同时断言 `event: chat` 与 `event: state`（34/34）。
+
 ## 卸载
 
 插件页移除本 bundle 即可。已产生的 `ai-rooms` 房间文件夹与会话保留在本机，可手动归档。

@@ -135,11 +135,12 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
     await server.handleUi(evReq, evRes)
     await new Promise(resolve => setTimeout(resolve, 20))
     bridgeSubs.slice().forEach(fn => fn({ roomId: 'KXANSWSAQ4', sessionId: 'session-1', kind: 'chat' }))
+    bridgeSubs.slice().forEach(fn => fn({ roomId: 'KXANSWSAQ4', sessionId: '', kind: 'state' }))
     bridgeSubs.slice().forEach(fn => fn({ roomId: 'KXANSWSAQ4', sessionId: 'other', kind: 'chat' }))
     await new Promise(resolve => setTimeout(resolve, 20))
     const evText = evRes.body
     evRes.emit('close')
-    check('GET events SSE pushes chat events only for requested session + unsubscribes', evRes.status === 200 && String(evRes.headers?.['Content-Type'] || '').startsWith('text/event-stream') && evText.includes('event: chat') && !evText.includes('"other"') && bridgeSubs.length === 0, evText.slice(0, 160))
+    check('GET events SSE pushes chat/state events only for requested session + unsubscribes', evRes.status === 200 && String(evRes.headers?.['Content-Type'] || '').startsWith('text/event-stream') && evText.includes('event: chat') && evText.includes('event: state') && !evText.includes('"other"') && bridgeSubs.length === 0, evText.slice(0, 200))
 
 r = await call('POST', '/ai-room-ui/create', { roomId: 'ABC234', password: 'Pw123456', name: '绘画' })
 check('POST create passes room name + random room id + password to action', r.status === 200 && r.json.ok && lastCall()[0] === 'createRoom' && lastCall()[1].roomId === 'ABC234' && lastCall()[1].password === 'Pw123456' && lastCall()[1].name === '绘画', JSON.stringify(lastCall()))

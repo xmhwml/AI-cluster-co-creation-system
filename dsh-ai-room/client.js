@@ -987,6 +987,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
       const [isChatView, setIsChatView] = React.useState(true)
       const [sessionLive, setSessionLive] = React.useState(null)
       const [chatTick, setChatTick] = React.useState(0)
+      const [stateTick, setStateTick] = React.useState(0)
       const lastChatSigRef = React.useRef('')
       // hoc 是 root 作用域，拿不到 sessionId：从宿主对话容器上的 data-conversation-session 读取。
       React.useEffect(() => {
@@ -1035,7 +1036,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         loadState()
         const timer = setInterval(loadState, 3000)
         return () => { cancelled = true; clearInterval(timer) }
-      }, [sessionId])
+      }, [sessionId, stateTick])
       // 只显示当前对话自己的记录（不加载整个房间的日志）。
       React.useEffect(() => {
         if (!room || !sessionId) return undefined
@@ -1075,6 +1076,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         try {
           events = new EventSource('/ai-room-ui/events?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId))
           events.addEventListener('chat', () => setChatTick(tick => tick + 1))
+          events.addEventListener('state', () => setStateTick(tick => tick + 1))
         } catch { /* 轮询兜底 */ }
         return () => { try { events?.close() } catch { /* ignore */ } }
       }, [room && room.roomId, sessionId])

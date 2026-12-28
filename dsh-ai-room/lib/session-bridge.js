@@ -861,6 +861,8 @@ export class SessionBridge {
       roomNameTs: room.nameUpdatedAt || 0,
       state: { ai: this.hub.memberName || this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
     })
+    // 成员/权限/房间名变化时也让本机 RoomFrame 立即刷新状态（独立面板走自己的 SSE）。
+    this.notifySessionChange(room, '', 'state')
   }
 
   broadcastStateAll() {

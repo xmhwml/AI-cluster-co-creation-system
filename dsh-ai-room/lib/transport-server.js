@@ -158,7 +158,7 @@ export class RouteServer {
             unsubscribe = this.bridge.subscribeChanges(info => {
               if (roomId && info.roomId !== roomId) return
               if (sessionId && info.sessionId && info.sessionId !== sessionId) return
-              sendEvent('chat', info)
+              sendEvent(info.kind === 'state' ? 'state' : 'chat', info)
             })
           }
         } catch { /* 无 bridge 时仅连接不推送 */ }
