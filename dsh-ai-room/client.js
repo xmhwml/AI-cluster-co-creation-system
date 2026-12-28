@@ -294,7 +294,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
           leadingClassName: 'lx-think-leading',
           titleClassName: 'lx-think-title',
           icon: h(IconThinkOutlineRegular, { size: 14 }),
-          title: '思考过程',
+          title: '思考',
           running: false,
           open,
           expandable: true,
@@ -317,7 +317,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             color: 'var(--dsw-alias-label-tertiary, #777)',
             fontSize: 'calc(var(--dsh-content-font-size, 14px) - 2px)',
           },
-        }, '思考过程'),
+        }, '思考'),
         h('div', {
           style: {
             marginTop: 4, padding: '6px 10px', whiteSpace: 'pre-wrap', wordBreak: 'break-word',

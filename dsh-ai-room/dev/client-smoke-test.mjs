@@ -258,13 +258,13 @@ try {
   texts = []
   walk(frame({ children: React.createElement('div', { key: 'orig' }, '原对话内容') }))
   const frameText = texts.join(' ')
-  check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('思考过程') && frameText.includes('这是本机 AI 的思考内容') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 700))
-  // 思考过程用 DSH 原生 DisclosureRow：标题「思考过程」、折叠时只显示首行摘要、展开内容用 compact Markdown
+  check('room frame uses native-style chat (no custom toolbar, no handover actions)', frameText.includes('你好房间') && frameText.includes('zcj') && frameText.includes('LAPTOP 的 AI') && frameText.includes('系统备注') && frameText.includes('原对话内容') && frameText.includes('[data-composer-seat]') && frameText.includes('思考') && frameText.includes('这是本机 AI 的思考内容') && !frameText.includes('房间记录') && !frameText.includes('本对话') && !frameText.includes('生成交接单') && !frameText.includes('读取交接单'), frameText.slice(0, 700))
+  // 思考行用 DSH 原生 DisclosureRow：标题与原生一致为「思考」、折叠时只显示首行摘要、展开内容用 compact Markdown
   const thinkingBodyWrap = lastDisclosureRow?.children
   let thinkingBody = thinkingBodyWrap?.type === 'div' ? thinkingBodyWrap.children?.[0] : thinkingBodyWrap
   if (thinkingBody?.type === 'MarkdownDelegateFake') thinkingBody = thinkingBody.children?.[0]
   check('AI thinking uses native disclosure row + compact markdown body',
-    lastDisclosureRow?.title === '思考过程'
+    lastDisclosureRow?.title === '思考'
     && lastDisclosureRow?.open === false
     && typeof lastDisclosureRow?.onToggle === 'function'
     && thinkingBody?.type === 'MarkdownTextFake'

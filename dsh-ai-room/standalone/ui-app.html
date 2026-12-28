@@ -131,18 +131,18 @@ html[data-theme="light"] .msg.mine { background:#ece8ff; border-color:#cfc6ff; }
 .msg-pre-wrap:hover .msg-pre-copy, .msg-pre-copy:focus { opacity:1; }
 /* 思考过程：和词元工坊原生 ReasoningRow 同款——24px 过程行（图标 + 标题 + 首行摘要 + 箭头），展开后缩进、无卡片边框。 */
 .msg-think { display:flex; flex-direction:column; margin:0; }
-.msg-think > summary { list-style:none; display:flex; align-items:center; min-width:0; height:22px; color:var(--muted); font-size:11.5px; cursor:pointer; user-select:none; transition:color .1s ease; }
+.msg-think > summary { list-style:none; display:flex; align-items:center; min-width:0; height:24px; color:var(--muted); font-size:11.5px; cursor:pointer; user-select:none; transition:color .1s ease; }
 .msg-think > summary::-webkit-details-marker { display:none; }
 .msg-think > summary:hover { color:var(--text); }
 .msg-think-ico { flex:none; width:14px; height:14px; margin-right:6px; }
-.msg-think-title { flex:none; font-weight:400; line-height:22px; }
+.msg-think-title { flex:none; font-weight:400; line-height:24px; }
 .msg-think-preview { display:flex; align-items:center; min-width:0; flex:1 1 auto; overflow:hidden; }
 .msg-think-dot { flex:none; width:2px; height:2px; margin:0 8px; border-radius:1px; background:currentColor; opacity:.7; }
 .msg-think-summary { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; line-height:20px; }
 .msg-think-chev { flex:none; width:5px; height:5px; margin-left:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg); opacity:.6; transition:transform .15s ease; }
 .msg-think[open] .msg-think-chev { transform:rotate(225deg); }
 .msg-think[open] .msg-think-preview { display:none; }
-.msg-think-body { padding:4px 0 4px 20px; white-space:pre-wrap; word-break:break-word; color:var(--muted); font-size:11.5px; line-height:1.6; }
+.msg-think-body { padding:4px 0 4px 22px; white-space:pre-wrap; word-break:break-word; color:var(--muted); font-size:11.5px; line-height:1.6; }
 .msg-img-link { display:inline-block; max-width:100%; }
 .msg-img { display:block; max-width:100%; max-height:360px; margin:4px 0; border:1px solid var(--line); border-radius:8px; object-fit:contain; background:var(--card); }
 .msg-file { color:#8b7ff2; text-decoration:underline; word-break:break-all; }
@@ -558,7 +558,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       var nl = value.indexOf('\n');
       var first = (nl < 0 ? value : value.slice(0, nl)).replace(/\*\*/g, '').trim();
       var preview = first ? '<span class="msg-think-preview"><span class="msg-think-dot"></span><span class="msg-think-summary">' + esc(first) + '</span></span>' : '';
-      return '<details class="msg-think"><summary>' + THINK_ICON + '<span class="msg-think-title">思考过程</span>' + preview + '<span class="msg-think-chev" aria-hidden="true"></span></summary><div class="msg-think-body">' + esc(value) + '</div></details>';
+      return '<details class="msg-think"><summary>' + THINK_ICON + '<span class="msg-think-title">思考</span>' + preview + '<span class="msg-think-chev" aria-hidden="true"></span></summary><div class="msg-think-body">' + esc(value) + '</div></details>';
     }
     function isTextAsset(rel) { return /\.(txt|md|json|log|csv|py|js|ts|html?|css|xml|yaml|yml|ini|conf|mjs|cjs)$/i.test(String(rel || '')); }
     /** 面板里的「侧栏预览」：图片在弹窗里看大图，文本在弹窗里看内容，其他文件仍新标签打开/下载。 */
