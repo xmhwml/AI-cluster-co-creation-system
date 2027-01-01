@@ -292,6 +292,12 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - 现已统一：`client.js` 的 `ThinkingBlock`（`DisclosureRow` title 与 fallback summary）改为「思考」；独立面板 `thinkHtml` 标题改为「思考」，行高 24px、标题行高 24px、展开正文缩进 22px（与 DSH `DisclosureRow` 节奏一致），think-outline 图标、分隔点、首行摘要保持不变。
 - 生成中的「正在分析请求」保持原生 `message.stepProcess.thinking` 文案；`client-smoke-test` 断言更新为 `title === '思考'`（37/37）。
 
+## 预览弹窗下载/新标签打开（v1.11.20 起）
+
+- 独立面板的 `#preview` 弹窗头部新增操作行：`下载`（`<a id="pDownload">`，`href=/api/raw?...&path=...&download=1`，`download` 属性为文件名）与 `新标签打开`（`<a id="pOpen" target="_blank">`）；打开图片或文本预览时由 `setPreviewActions(rel, url)` 显示并设置链接。
+- 点击预览遮罩（`#preview` 自身）可关闭弹窗，Esc 关闭逻辑保留；`.btn` 去掉下划线，`a.btn` 与按钮外观一致。
+- `panel-test` 页面断言新增 `setPreviewActions` / `pDownload` / `pOpen`（29/29）。
+
 ## 房间对话记录偶发空白修复（v1.11.19 起）
 
 - **独立面板 `loadChats`**：新增 `chatsApplied` 记录已应用的最高响应序号，`chatsReq` 递增只在 `token > chatsApplied` 时应用，避免「较早的成功响应被较新的失败请求丢弃」；`openRoom`/`closeDetail` 重置 `chatsReq`、`chatsApplied`。
