@@ -1,12 +1,12 @@
 /** Session bridge: each room is a workspace (shared folder) with one or many local Sessions.
- * Every conversation in the room workspace is followed and its messages broadcast to the room;
- * inbound room messages are injected into the room's primary conversation (room.sessionId). @module */
+ * Every conversation in the room workspace is its own room chat thread; messages carry threadId,
+ * and inbound room messages are routed back to the matching conversation. @module */
 
 import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import { assistantTextOf, assistantThinkingOf, attachmentsOf, dedupeRepeatedText, sha1, looksLikeQuotaError, textOf, uid } from './util.js'
 import { selectorTargetIds } from './permissions.js'
-import { cleanRoomName } from './room-core.js'
+import { cleanRoomName, threadIdOfSession } from './room-core.js'
 
 /** 用户通过 DSH 输入框发送的文件/图片：复制到共享文件夹的这个子目录，再以共享文件链接进房间。 */
 const ATTACHMENT_DIR = '发送的文件'
@@ -113,6 +113,72 @@ export class SessionBridge {
     } catch { /* 标题只是展示 */ }
   }
 
+  sessionTitleOf(list, sessionId, fallback = '') {
+    const item = (list?.items || []).find(i => i.sessionId === sessionId)
+    return String(item?.projections?.values?.title || item?.projections?.values?.sessionTitle || item?.title || fallback || '').trim()
+  }
+
+  /** 可广播的房间线程列表（不含仅本机使用的 sessionId 绑定字段）。 */
+  threadsWire(room) {
+    return Object.values(room.threads || {})
+      .filter(t => t && t.id && t.id !== 'general')
+      .map(t => ({ id: t.id, title: t.title || ('对话 ' + t.id), ownerId: t.ownerId || '', ownerName: t.ownerName || '', updatedAt: Number(t.updatedAt) || 0 }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  }
+
+  broadcastThreads(room) {
+    const threads = this.threadsWire(room)
+    if (!threads.length) return
+    this.sendOutbound(room, {
+      from: { id: this.hub.memberId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local' },
+      kind: 'threads', threads,
+    })
+  }
+
+  /**
+   * 每个房间工作区对话 = 一条独立房间聊天线程（线程 id = 会话短 id，如 972f91）。
+   * 同步标题/归属到 room.threads（保存到 rooms.json），并广播给其他端/独立面板的线程列表。
+   */
+  async syncRoomThreads(room) {
+    if (!room.threads || typeof room.threads !== 'object') room.threads = {}
+    const ids = this.hub.roomSessionIds(room)
+    const now = Date.now()
+    let list = null
+    if (!room._threadTitlesAt || now - room._threadTitlesAt > 12000) {
+      try { list = await this.ctx.sessionController.list({}) } catch { /* 标题只是展示 */ }
+      if (list) room._threadTitlesAt = now
+    }
+    let changed = false
+    for (const sessionId of ids) {
+      const tid = threadIdOfSession(sessionId)
+      if (!tid) continue
+      const prev = room.threads[tid] || {}
+      const fallback = prev.title || (sessionId === room.sessionId ? (cleanRoomName(room.name) || '灵犀房间') : '新对话')
+      const title = this.sessionTitleOf(list, sessionId, fallback) || '新对话'
+      const next = { ...prev, id: tid, title, ownerId: this.hub.memberId, ownerName: this.hub.memberName || this.hub.machine, sessionId }
+      if (prev.title !== title || prev.ownerId !== next.ownerId || prev.ownerName !== next.ownerName || prev.sessionId !== sessionId) {
+        next.updatedAt = now
+        room.threads[tid] = next
+        changed = true
+        const map = this.bindings.get(room.id)
+        const binding = map && map.get(sessionId)
+        if (binding) binding.threadTitle = title
+      } else if (!prev.updatedAt) {
+        next.updatedAt = now
+        room.threads[tid] = next
+        changed = true
+      }
+    }
+    // 离开工作区/归档/删除的本机对话：解除 sessionId 绑定，但保留线程历史供面板查看。
+    for (const t of Object.values(room.threads)) {
+      if (t && t.ownerId === this.hub.memberId && t.sessionId && !ids.includes(t.sessionId)) { delete t.sessionId; changed = true }
+    }
+    if (changed) {
+      this.hub.save()
+      this.broadcastThreads(room)
+    }
+  }
+
   /** Ensure the room has a valid primary Session, then follow every Session of the room workspace. */
   async bindRoom(room) {
     let sessionId = room.sessionId
@@ -169,6 +235,7 @@ export class SessionBridge {
         if (!ids.has(id)) this.stopSession(room, id)
       }
     }
+    await this.syncRoomThreads(room)
     try { this.onSessionsChanged?.() } catch { /* tool scope refresh is best effort */ }
   }
 
@@ -184,7 +251,12 @@ export class SessionBridge {
     let map = this.bindings.get(room.id)
     if (!map) { map = new Map(); this.bindings.set(room.id, map) }
     if (map.has(sessionId)) return
-    const binding = { abort: new AbortController(), fingerprints: new Set(), aiFingerprints: new Set(), lastAssistantText: '', lastAssistantAt: 0, suppressReplies: 0, suppressUntil: 0 }
+    const tid = threadIdOfSession(sessionId)
+    const known = room.threads && room.threads[tid] ? room.threads[tid] : null
+    const binding = {
+      abort: new AbortController(), fingerprints: new Set(), aiFingerprints: new Set(), lastAssistantText: '', lastAssistantAt: 0, suppressReplies: 0, suppressUntil: 0,
+      threadId: tid, threadTitle: known ? (known.title || '') : '',
+    }
     map.set(sessionId, binding)
     this.followStream(room, sessionId, binding).catch(error => {
       if (!binding.abort.signal.aborted) this.log.warn('ai-room follow ended', error?.message || error)
@@ -291,7 +363,6 @@ export class SessionBridge {
           continue
         }
         if (event.type === 'user/message') {
-          this.notifySessionChange(room, sessionId, 'chat')
           const rawText = textOf(event.data)
           const attachments = attachmentsOf(event.data)
           // 运行时上下文注入（system-reminder/技能表/记忆等）不入房。
@@ -324,11 +395,13 @@ export class SessionBridge {
           const stored = this.sendOutbound(room, {
             from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'user', side: 'local', conv },
             kind: 'chat', text,
+            threadId: binding.threadId || conv,
+            ...(binding.threadTitle ? { threadTitle: binding.threadTitle } : {}),
             ...(wake.length ? { wake } : {}),
           })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
+          if (stored) this.notifySessionChange(room, sessionId, 'chat')
         } else if (event.type === 'assistant/message') {
-          this.notifySessionChange(room, sessionId, 'chat')
           const text = assistantTextOf(event.data)
           const thinking = assistantThinkingOf(event.data)
           if (!text) continue
@@ -342,11 +415,14 @@ export class SessionBridge {
           const stored = this.sendOutbound(room, {
             from: { id: senderId, name: this.hub.memberName || this.hub.machine, kind: 'ai', side: 'local', conv },
             kind: 'chat', text,
+            threadId: binding.threadId || conv,
+            ...(binding.threadTitle ? { threadTitle: binding.threadTitle } : {}),
             ...(thinking ? { thinking } : {}),
           })
           if (stored) this.noteDelivered(room, sessionId, stored.seq)
           if (room.localQuotaOk === false) this.setQuota(room, true)
           this.clearLiveThinking(sessionId)
+          if (stored) this.notifySessionChange(room, sessionId, 'chat')
         } else if (event.type === 'assistant/attempt' || event.type === 'turn/end') {
           if (quotaFailureOfEvent(event)) this.setQuota(room, false)
         }
@@ -686,6 +762,31 @@ export class SessionBridge {
     return { messages: out, hasMore, oldestSeq: out.length ? out[0].seq : 0, running }
   }
 
+  /**
+   * 一条房间对话线程（= 当前 DSH 对话）自己的聊天记录：本地/对方消息、AI 回复、思考都在这一条线程里。
+   * 主对话兼容旧版本：升级前没有 threadId 的面板消息/系统备注仍显示在主对话线程，避免历史消失。
+   */
+  async readThreadChat(room, threadId, { max = 120, beforeSeq, sessionId } = {}) {
+    const tid = String(threadId || '').trim()
+    if (!tid) throw new Error('缺少对话线程')
+    const limit = Math.min(200, Math.max(1, Number(max) || 120))
+    const before = Math.max(0, Number(beforeSeq) || 0)
+    const rows = this.hub.readChats(room, limit + 1, before, tid, true)
+    const hasMore = rows.length > limit
+    const out = hasMore ? rows.slice(-limit) : rows
+    const targetSession = sessionId && threadIdOfSession(sessionId) === tid
+      ? sessionId
+      : (tid === threadIdOfSession(room.sessionId) ? room.sessionId : '')
+    let running = false
+    if (targetSession) {
+      try {
+        const state = await this.ctx.sessionController.state({ sessionId: targetSession }, AbortSignal.timeout(5000))
+        running = state?.running === true
+      } catch { /* status is best-effort */ }
+    }
+    return { messages: out, hasMore, oldestSeq: out.length ? (out[0].seq || 0) : 0, running }
+  }
+
   /** Inbound message from the link: dedupe, gate by approval, log, act. */
   async admitInbound(room, msg, senderHint) {
     if (!msg || typeof msg.id !== 'string') return
@@ -738,7 +839,7 @@ export class SessionBridge {
       // 命令唤醒：消息的 wake 列表包含本机时，就注入本机 AI（发送方「唤醒AI」选中了本机）。
       const woken = Array.isArray(msg.wake) && msg.wake.includes(this.hub.memberId)
       if (!woken) {
-        this.noteDelivered(room, room.sessionId, stored.seq)
+        this.noteDelivered(room, this.sessionForThread(room, stored.threadId) || room.sessionId, stored.seq)
         return
       }
       await this.promptRoom(room, stored)
@@ -784,13 +885,31 @@ export class SessionBridge {
   /** 缓存对方 AI 的输出，等本机 AI 下一次被唤醒时一起带入（不单独唤醒）。 */
   rememberPeerAi(room, stored) {
     const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
-    if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
-    room._peerAiContext.push(`${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, PEER_AI_CONTEXT_CHARS)}`)
-    if (room._peerAiContext.length > PEER_AI_CONTEXT_MAX) room._peerAiContext.shift()
-    this.noteDelivered(room, room.sessionId, stored.seq)
+    const line = `${who}：${String(stored.text).replace(/\r?\n/g, ' ').slice(0, PEER_AI_CONTEXT_CHARS)}`
+    const threadKey = String(stored.threadId || '').trim()
+    if (threadKey && threadKey !== 'general') {
+      if (!room._peerAiContextByThread || typeof room._peerAiContextByThread !== 'object') room._peerAiContextByThread = {}
+      const arr = Array.isArray(room._peerAiContextByThread[threadKey]) ? room._peerAiContextByThread[threadKey] : (room._peerAiContextByThread[threadKey] = [])
+      arr.push(line)
+      if (arr.length > PEER_AI_CONTEXT_MAX) arr.shift()
+    } else {
+      if (!Array.isArray(room._peerAiContext)) room._peerAiContext = []
+      room._peerAiContext.push(line)
+      if (room._peerAiContext.length > PEER_AI_CONTEXT_MAX) room._peerAiContext.shift()
+    }
+    this.noteDelivered(room, this.sessionForThread(room, threadKey) || room.sessionId, stored.seq)
   }
 
-  /** Inject one inbound chat message into the room's primary Session as a prompt. */
+  /** threadId（会话短 id）→ 本机房间工作区里的对应对话；找不到/大厅时回主对话。 */
+  sessionForThread(room, threadId) {
+    const tid = String(threadId || '').trim()
+    if (!tid || tid === 'general') return room.sessionId || null
+    try {
+      return this.hub.roomSessionIds(room).find(id => threadIdOfSession(id) === tid) || room.sessionId || null
+    } catch { return room.sessionId || null }
+  }
+
+  /** Inject one inbound chat message into its own conversation thread as a prompt (fallback primary). */
   async promptRoom(room, stored) {
     if (stored.from?.kind === 'ai') { this.rememberPeerAi(room, stored); return }
     // 本机额度已用尽：不再向本机会话注入（避免每来一条房间消息就触发一次红色额度报错）。
@@ -802,12 +921,18 @@ export class SessionBridge {
       return
     }
     const who = stored.from ? `${stored.from.name}${stored.from.kind === 'ai' ? ' 的 AI' : ''}` : '对方'
-    const queued = Array.isArray(room._peerAiContext) && room._peerAiContext.length
-      ? `【房间 ${room.id}】此前对方 AI 的输出（仅供了解上下文）：\n${room._peerAiContext.join('\n---\n')}\n\n`
+    const threadKey = String(stored.threadId || '').trim()
+    const threaded = Boolean(threadKey && threadKey !== 'general')
+    const queuedArr = threaded
+      ? (room._peerAiContextByThread && Array.isArray(room._peerAiContextByThread[threadKey]) ? room._peerAiContextByThread[threadKey] : [])
+      : (Array.isArray(room._peerAiContext) ? room._peerAiContext : [])
+    const queued = queuedArr.length
+      ? `【房间 ${room.id}】此前对方 AI 的输出（仅供了解上下文）：\n${queuedArr.join('\n---\n')}\n\n`
       : ''
-    room._peerAiContext = []
+    if (threaded) { if (room._peerAiContextByThread) delete room._peerAiContextByThread[threadKey] }
+    else room._peerAiContext = []
     const text = queued + `【房间 ${room.id}】来自对方（${who}）：\n${stored.text}`
-    let sessionId = room.sessionId
+    let sessionId = threaded ? this.sessionForThread(room, threadKey) : (room.sessionId || null)
     if (!sessionId) { try { sessionId = await this.bindRoom(room) } catch { sessionId = null } }
     if (!sessionId) return // 房间工作区还没有对话：消息留在房间日志里，等用户开对话后随历史一起载入
     let map = this.bindings.get(room.id)
@@ -859,6 +984,7 @@ export class SessionBridge {
       kind: 'state',
       roomName: room.name,
       roomNameTs: room.nameUpdatedAt || 0,
+      threads: this.threadsWire(room),
       state: { ai: this.hub.memberName || this.hub.machine, quota: this.hub.selfQuota ?? '未知', quotaTs: Date.now(), ...toggles },
     })
     // 成员/权限/房间名变化时也让本机 RoomFrame 立即刷新状态（独立面板走自己的 SSE）。

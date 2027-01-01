@@ -129,6 +129,17 @@ export class RouteServer {
       const result = await this.actions.readSessionChat(room, sessionId, { max, beforeSeq })
       return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq, running: result.running === true })
     }
+    if (req.method === 'GET' && route === '/ai-room-ui/thread-chat') {
+      const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
+      if (!room) return respondJson(res, 404, { error: 'room not found' })
+      const threadId = String(url.searchParams.get('threadId') || '')
+      if (!threadId) return respondJson(res, 400, { error: 'threadId required' })
+      const sessionId = String(url.searchParams.get('sessionId') || '')
+      const max = Math.min(200, Math.max(1, Number(url.searchParams.get('max') || 120) || 120))
+      const beforeSeq = Math.max(0, Number(url.searchParams.get('beforeSeq') || 0) || 0)
+      const result = await this.actions.readThreadChat(room, threadId, { max, beforeSeq, sessionId })
+      return respondJson(res, 200, { ok: true, messages: result.messages, hasMore: result.hasMore, oldestSeq: result.oldestSeq, running: result.running === true })
+    }
       if (req.method === 'GET' && route === '/ai-room-ui/session-live') {
         const room = this.hub.getRoom(String(url.searchParams.get('roomId') || ''))
         if (!room) return respondJson(res, 404, { error: 'room not found' })

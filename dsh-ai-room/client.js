@@ -30,7 +30,11 @@ window.__ModuleLoader__.load({
     }
 
     const PANEL_ID = 'ai-room'
-    const API = '/ai-room-ui'
+const API = '/ai-room-ui'
+/** 会话短 id = 房间对话线程 id（与房间消息 threadId / from.conv 一致）。 */
+function sessionThreadId(sessionId) {
+  return String(sessionId || '').replace(/^session-/, '').slice(0, 6)
+}
     const BRAND = '灵犀'
     const SUBTITLE = '多机 AI 协作 · 心有灵犀 · 共用对话与文件'
 const LATEST_TGZ_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-system@main/releases/dsh-ai-room-latest.tgz'
@@ -1045,7 +1049,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         let cancelled = false
         lastChatSigRef.current = ''
         const fetchChat = () => {
-          api('/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
+          api('/thread-chat?roomId=' + encodeURIComponent(room.roomId) + '&threadId=' + encodeURIComponent(sessionThreadId(sessionId)) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120')
             .then(v => {
               if (cancelled) return
               const messages = Array.isArray(v.messages) ? v.messages : []
@@ -1122,7 +1126,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
         const base = first && first.seq ? first.seq : 0
         if (!base) return
         setLoadingOlder(true)
-        const url = '/session-chat?roomId=' + encodeURIComponent(room.roomId) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120&beforeSeq=' + base
+        const url = '/thread-chat?roomId=' + encodeURIComponent(room.roomId) + '&threadId=' + encodeURIComponent(sessionThreadId(sessionId)) + '&sessionId=' + encodeURIComponent(sessionId) + '&max=120&beforeSeq=' + base
         api(url)
           .then(v => {
             setSessionOlder(prev => (v.messages || []).concat(prev))
@@ -1144,7 +1148,7 @@ const INDEX_URL = 'https://cdn.jsdelivr.net/gh/xmhwml/AI-cluster-co-creation-sys
             hasMore, onLoadMore: loadOlder, loadingMore: loadingOlder,
             emptyRoom: (room.name || '未命名房间') + (room.members && room.members.length ? ' · ' + room.members.length + ' 人' : ''),
             emptyTitle: '这个对话还没有消息',
-            emptyHint: '在下方输入框说句话开始吧；每个对话只保留自己的记录。',
+            emptyHint: '在下方输入框说句话开始吧；每个对话是一条独立的房间聊天。',
           })),
         h('div', { style: { flexShrink: 0 } }, children))
     }

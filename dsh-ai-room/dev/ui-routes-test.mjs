@@ -27,6 +27,7 @@ const actions = {
   bindSession: async (r, sid) => { calls.push(['bindSession', sid]); return r },
   createRoomSession: async (r) => { calls.push(['createRoomSession']); return { room: r, sessionId: 'session-new' } },
   readSessionChat: async (r, sid, opts) => { calls.push(['readSessionChat', sid, opts]); return { messages: [{ seq: 7, ts: 2, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'hello' }], hasMore: false, oldestSeq: 7, running: true } },
+  readThreadChat: async (r, tid, opts) => { calls.push(['readThreadChat', tid, opts]); return { messages: [{ seq: 8, ts: 3, from: { id: 'm-me', name: '我', kind: 'user' }, text: 'thread hello', threadId: tid }], hasMore: true, oldestSeq: 8, running: false } },
   readSessionLive: async (r, sid) => { calls.push(['readSessionLive', sid]); return { running: true, thinking: 'The user greeted in Chinese', answer: '', startedAt: 1000, elapsedMs: 1500, active: true, updatedAt: 2000 } },
   ensureRoomFile: async (r, p) => { calls.push(['ensureRoomFile', p]); return p === 'room-raw.png' ? { path: tmpPngPath, rel: p, size: 4 } : { path: 'C:\\room\\' + p, rel: p, size: 42 } },
   setPrimarySession: async (r, sid) => { calls.push(['setPrimarySession', sid]); return r },
@@ -113,6 +114,10 @@ check('GET sessions only lists live non-blank workspace sessions', r.status === 
   check('GET messages returns room chat list', r.status === 200 && r.json.ok && r.json.messages.length === 1 && lastCall()[0] === 'readMessages', JSON.stringify(r.json))
   r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4&sessionId=session-1&max=50&beforeSeq=10')
   check('GET session-chat returns only that conversation messages', r.status === 200 && r.json.ok && r.json.messages.length === 1 && r.json.messages[0].text === 'hello' && r.json.running === true && lastCall()[0] === 'readSessionChat' && lastCall()[1] === 'session-1' && lastCall()[2].max === 50 && lastCall()[2].beforeSeq === 10, JSON.stringify(r.json))
+  r = await call('GET', '/ai-room-ui/thread-chat?roomId=KXANSWSAQ4&threadId=972f91&sessionId=session-972f91db&max=50&beforeSeq=10')
+  check('GET thread-chat returns the selected conversation thread', r.status === 200 && r.json.ok && r.json.messages.length === 1 && r.json.messages[0].text === 'thread hello' && r.json.messages[0].threadId === '972f91' && r.json.hasMore === true && r.json.running === false && lastCall()[0] === 'readThreadChat' && lastCall()[1] === '972f91' && lastCall()[2].max === 50 && lastCall()[2].beforeSeq === 10 && lastCall()[2].sessionId === 'session-972f91db', JSON.stringify(r.json))
+  r = await call('GET', '/ai-room-ui/thread-chat?roomId=KXANSWSAQ4')
+  check('GET thread-chat missing threadId is 400', r.status === 400, JSON.stringify(r.json))
     r = await call('GET', '/ai-room-ui/session-chat?roomId=KXANSWSAQ4')
     check('GET session-chat missing sessionId is 400', r.status === 400, JSON.stringify(r.json))
     r = await call('GET', '/ai-room-ui/session-live?roomId=KXANSWSAQ4&sessionId=session-1')

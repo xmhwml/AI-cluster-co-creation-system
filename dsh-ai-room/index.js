@@ -270,6 +270,7 @@ export async function apply(ctx, rawConfig) {
     return room
   }
   const readSessionChat = (room, sessionId, options) => bridge.readSessionChat(room, sessionId, options)
+  const readThreadChat = (room, threadId, options) => bridge.readThreadChat(room, threadId, options)
   const readSessionLive = (room, sessionId) => bridge.readSessionLive(room, sessionId)
   /** 按需拿到房间共享文件夹里的文件：本机没有就从对方拉取（聊天里点对方文件、含加入前就有的文件）。 */
   const ensureRoomFile = async (room, rawPath) => {
@@ -397,6 +398,7 @@ export async function apply(ctx, rawConfig) {
     },
     readMessages: (room, max, before) => hub.readChats(room, max, before),
     readSessionChat,
+    readThreadChat,
     readSessionLive,
     ensureRoomFile,
     createRoomSession,

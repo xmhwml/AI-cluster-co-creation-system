@@ -115,7 +115,7 @@ const server = nodeHttp.createServer(async (req, res) => {
       res.on('close', () => { clearInterval(ping); unsubscribe() })
       return
     }
-    if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200) })
+    if (req.method === 'GET' && p === '/api/chats') return send(res, 200, { ok: true, messages: runtime.chats(String(url.searchParams.get('roomId') || ''), 200, 0, String(url.searchParams.get('threadId') || '')) })
     if (req.method === 'GET' && p === '/api/files') {
       const entries = await runtime.listFilesWithRemote(String(url.searchParams.get('roomId') || ''), url.searchParams.get('path') || '')
       return send(res, 200, { ok: true, entries })
@@ -180,7 +180,7 @@ const server = nodeHttp.createServer(async (req, res) => {
         return send(res, 200, { ok: true, room: runtime.hub.roomView(room) })
       }
       if (action === 'name') { runtime.setName(String(body.name || '')); return send(res, 200, { ok: true, name: runtime.displayName }) }
-      if (action === 'send') { const stored = runtime.send(roomId, String(body.text || '')); return send(res, 200, { ok: true, seq: stored?.seq }) }
+      if (action === 'send') { const stored = runtime.send(roomId, String(body.text || ''), 'chat', undefined, 'user', String(body.threadId || ''), String(body.threadTitle || '')); return send(res, 200, { ok: true, seq: stored?.seq, threadId: stored?.threadId || 'general' }) }
       if (action === 'leave') { return send(res, 200, { ok: true, left: runtime.leaveRoom(roomId) }) }
       if (action === 'toggle') { const toggles = runtime.toggle(roomId, String(body.key || ''), String(body.value || '')); return send(res, 200, { ok: true, toggles }) }
       if (action === 'approve' || action === 'reject' || action === 'kick') { runtime[action](roomId, String(body.memberId || '')); return send(res, 200, { ok: true }) }

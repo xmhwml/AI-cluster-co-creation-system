@@ -1,4 +1,4 @@
-/** 桩测试：多对话会话桥 —— 房间工作区里所有对话都跟进广播，房间消息只注入主对话。 */
+/** 桩测试：多对话会话桥 —— 房间工作区里所有对话都跟进广播；每个对话是一条独立房间聊天线程，入站消息按 threadId 注入对应对话。 */
 import { pathToFileURL } from 'node:url'
 import nodePath from 'node:path'
 import nodeFs from 'node:fs'
@@ -70,11 +70,13 @@ await new Promise(r => setTimeout(r, 100))
 let ok = 0
 const check = (label, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + label); if (cond) ok += 1 }
 check('followed s1 and s2', streams.has('s1') && streams.has('s2'))
+check('each room conversation gets its own thread metadata', !!(room.threads && room.threads.s1 && room.threads.s2 && room.threads.s1.id === 's1' && room.threads.s2.id === 's2') && broadcasts.some(b => b.kind === 'threads' && Array.isArray(b.threads) && b.threads.some(t => t.id === 's2')), JSON.stringify(room.threads))
 
 const ev = (text) => ({ type: 'event', event: { type: 'user/message', data: [{ type: 'text', text }] } })
 streams.get('s2').emit(ev('来自第二个对话的用户消息'))
 await new Promise(r => setTimeout(r, 200))
 check('s2 user message broadcast to room', broadcasts.some(b => b.kind === 'chat' && b.text === '来自第二个对话的用户消息' && b.from?.kind === 'user' && b.from?.conv === 's2'))
+check('s2 messages carry s2 threadId', broadcasts.some(b => b.kind === 'chat' && b.text === '来自第二个对话的用户消息' && b.threadId === 's2' && b.from?.conv === 's2'))
 
 streams.get('s2').emit({ type: 'event', event: { type: 'assistant/message', data: [{ type: 'text', text: '第二个对话 AI 的回复' }] } })
 await new Promise(r => setTimeout(r, 200))
@@ -84,6 +86,10 @@ check('s2 AI reply broadcast to room', broadcasts.some(b => b.kind === 'chat' &&
 await bridge.admitInbound(room, { id: 'in-1', kind: 'chat', wake: ['m-test'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, text: '对方消息' })
 await new Promise(r => setTimeout(r, 100))
 check('room message prompts only primary s1', prompts.length === 1 && prompts[0].sessionId === 's1' && prompts[0].content[0].text.includes('对方消息'))
+// 带 threadId 的房间消息回到对应对话（独立房间聊天线程）
+await bridge.admitInbound(room, { id: 'in-thread-2', kind: 'chat', wake: ['m-test'], from: { id: 'm-other', name: '对方', kind: 'user', side: 'remote' }, threadId: 's2', threadTitle: '第二对话', text: '发给第二个对话的消息' })
+await new Promise(r => setTimeout(r, 100))
+check('threaded room message routes to matching conversation s2', prompts.length === 2 && prompts[1].sessionId === 's2' && prompts[1].content[0].text.includes('发给第二个对话的消息'), JSON.stringify(prompts.map(p => p.sessionId)))
 
 // 新对话 s3 出现在工作区后，定时同步能自动发现
 workspace.sessionIds.push('s3')
@@ -113,5 +119,5 @@ await new Promise(r => setTimeout(r, 150))
 check('answer to peer-user request IS broadcast', broadcasts.some(b => b.text === '对对方请求的正式回答'))
 
 bridge.dispose()
-console.log(`RESULT: ${ok}/9`)
-process.exit(ok === 9 ? 0 : 1)
+console.log(`RESULT: ${ok}/12`)
+process.exit(ok === 12 ? 0 : 1)

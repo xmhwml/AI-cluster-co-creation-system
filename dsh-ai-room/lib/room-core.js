@@ -75,6 +75,8 @@ export class Room {
     this.pendingMembers = new Map((Array.isArray(meta.pending) ? meta.pending : []).map(p => [p.id, p]))
     /** 每个会话已「交付」到的房间聊天 seq（避免重复注入历史）。 */
     this.historyBySession = meta.historyBySession && typeof meta.historyBySession === 'object' ? { ...meta.historyBySession } : {}
+    /** 房间对话线程：{ [threadId]: { id, title, ownerId, ownerName, updatedAt, sessionId? } }；线程 id = 本机会话短 id。 */
+    this.threads = meta.threads && typeof meta.threads === 'object' ? { ...meta.threads } : {}
     this.seq = meta.seq || 0
     /** Ring of recent messages for SSE replay, [{seq, id, event, data}]. */
     this.ring = []
@@ -96,7 +98,7 @@ export class Room {
       sessionId: this.sessionId, seq: this.seq, peers: this.peers, password: this.password, v2: this.v2,
       localToggles: this.localToggles, workspaceId: this.workspaceId,
       ownerId: this.ownerId, approvedMembers: [...this.approvedMembers], approved: this.approved, kicked: this.kicked,
-      pending: [...this.pendingMembers.values()], historyBySession: this.historyBySession,
+      pending: [...this.pendingMembers.values()], historyBySession: this.historyBySession, threads: this.threads,
     }
   }
 
@@ -138,6 +140,19 @@ export class Room {
 }
 
 /** Registry of all rooms of this host; single writer for logs and persistence. */
+/** 会话短 id（与 from.conv / 线程 id 一致）：session-972f91db-... → 972f91。 */
+export function threadIdOfSession(sessionId) {
+  return String(sessionId || '').replace(/^session-/, '').slice(0, 6)
+}
+
+/** 一条消息所属的房间对话线程：显式 threadId 优先，旧消息按发送方 conv（本地对话短 id）归类，其它进大厅。 */
+export function threadIdOfMessage(m) {
+  const explicit = m && typeof m.threadId === 'string' ? m.threadId.trim() : ''
+  if (explicit) return explicit === 'general' ? '' : explicit
+  const conv = m && m.from && typeof m.from.conv === 'string' ? m.from.conv.trim() : ''
+  return conv || ''
+}
+
 export class RoomHub {
   constructor(ctx, config) {
     this.ctx = ctx
@@ -310,6 +325,9 @@ export class RoomHub {
       localSessionId: room.sessionId,
       workspaceId: room.workspaceId,
       sessions: this.roomSessionIds(room),
+      threads: Object.values(room.threads || {}).map(t => ({
+        id: t.id, title: t.title || '', ownerId: t.ownerId || '', ownerName: t.ownerName || '', updatedAt: Number(t.updatedAt) || 0,
+      })),
       quotaOk: room.localQuotaOk,
       toggles: room.toggles(this.config),
       relay: room.relayConnected === true,
@@ -336,7 +354,7 @@ export class RoomHub {
   }
 
   /** 读取房间聊天记录（聊天视图用）；含系统备注，按 seq 升序返回 before 之前最近 max 条。 */
-  readChats(room, max = 150, before = 0) {
+  readChats(room, max = 150, before = 0, threadId = '', includeGeneral = false) {
     const out = []
     const logPath = nodePath.join(room.folder, 'room-log.jsonl')
     try {
@@ -370,16 +388,57 @@ export class RoomHub {
         if (m.kind === 'chat' && typeof m.text === 'string') out.push(m)
       }
     }
-    const filtered = before > 0 ? out.filter(m => (Number(m.seq) || 0) < before) : out
+    // 每个对话是一条独立的房间聊天：按线程过滤（旧消息按 from.conv 归类，没有 conv 的进「房间」大厅）。
+    const wanted = typeof threadId === 'string' ? threadId.trim() : ''
+    const primaryTid = threadIdOfSession(room.sessionId)
+    const scoped = wanted
+      ? out.filter(m => {
+        const tid = threadIdOfMessage(m)
+        if (wanted === 'general') return !tid
+        if (tid === wanted) return true
+        // 主对话的旧聊天里，老版本唯一主对话接收的无线程消息（面板消息/系统备注）继续显示，避免升级后历史消失。
+        return includeGeneral && wanted === primaryTid && !tid
+      })
+      : out
+    const filtered = before > 0 ? scoped.filter(m => (Number(m.seq) || 0) < before) : scoped
     return filtered.slice(-max).map(m => ({
       seq: m.seq || 0,
       ts: m.ts || 0,
       from: { id: m.from?.id || 'unknown', name: m.from?.name || '对方', kind: m.from?.kind || 'user' },
+      threadId: threadIdOfMessage(m) || 'general',
+      ...(typeof m.threadTitle === 'string' && m.threadTitle ? { threadTitle: m.threadTitle } : {}),
       text: dedupeRepeatedText(m.text).slice(0, 4000),
       ...(typeof m.thinking === 'string' && m.thinking.trim() !== ''
         ? { thinking: dedupeRepeatedText(m.thinking).slice(0, 8000) }
         : {}),
     }))
+  }
+
+  /** 合并/更新房间对话线程元数据（来自本机 conversation 同步、state/threads 广播或带 threadId 的消息）。 */
+  mergeThreads(room, list) {
+    if (!Array.isArray(list) || !list.length) return false
+    if (!room.threads || typeof room.threads !== 'object') room.threads = {}
+    let changed = false
+    for (const item of list) {
+      const id = String(item && item.id || '').trim()
+      if (!id || id === 'general') continue
+      const prev = room.threads[id] || {}
+      const incomingAt = Number(item.updatedAt) || 0
+      const prevAt = Number(prev.updatedAt) || 0
+      const next = { ...prev, id }
+      const title = String(item.title || '').trim()
+      if (title) next.title = title
+      else if (!next.title) next.title = '对话 ' + id
+      if (item.ownerId) next.ownerId = String(item.ownerId)
+      if (item.ownerName) next.ownerName = String(item.ownerName)
+      if (incomingAt > prevAt) next.updatedAt = incomingAt
+      if (!next.updatedAt) next.updatedAt = Date.now()
+      // sessionId 只在本机线程表保存；远端广播最初就不带，保留本地已有绑定。
+      if (item.sessionId) next.sessionId = String(item.sessionId)
+      if (JSON.stringify(prev) !== JSON.stringify(next)) { room.threads[id] = next; changed = true }
+    }
+    if (changed) this.save()
+    return changed
   }
 
   /** Single ingest path for every room message (local or remote). */
@@ -389,7 +448,11 @@ export class RoomHub {
     if (room.seen.size > 4000) { room.seen.clear() }
     room.seq += 1
     const stored = { ...msg, seq: room.seq, ts: msg.ts || Date.now() }
-    if (stored.kind === 'state') return stored // 成员状态是易逝数据：广播但不进日志/环形缓冲
+    if (stored.kind === 'state' || stored.kind === 'threads') {
+      // 成员状态/对话线程列表是易逝元数据：只合并，不进日志/环形缓冲。
+      if (Array.isArray(stored.threads)) this.mergeThreads(room, stored.threads)
+      return stored
+    }
     room.ring.push(stored)
     if (room.ring.length > RING_LIMIT) room.ring.shift()
     // 跨进程去重落盘：多个本地进程共用同一房间目录时，同一条入站消息只允许写一次日志。
@@ -403,6 +466,16 @@ export class RoomHub {
       if (lock) { try { nodeFs.unlinkSync(lock) } catch { /* already gone */ } }
     }
     if (stored.kind === 'member') applyMemberMsg(room, stored)
+    if (stored.kind === 'chat' && stored.threadId && stored.threadId !== 'general') {
+      const existing = room.threads && room.threads[stored.threadId]
+      if (!existing || (!existing.title && stored.threadTitle)) {
+        this.mergeThreads(room, [{
+          id: stored.threadId, title: stored.threadTitle || (existing && existing.title) || '',
+          ownerId: stored.from?.id || '', ownerName: stored.from?.name || '',
+          updatedAt: Number(existing && existing.updatedAt) || 0,
+        }])
+      }
+    }
     return stored
   }
 

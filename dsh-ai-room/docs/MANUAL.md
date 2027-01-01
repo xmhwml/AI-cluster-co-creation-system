@@ -6,8 +6,8 @@
 
 - 每个房间在左侧对话区对应一个工作区「**灵犀 <房间号>**」（目录即房间共享文件夹）
 - 你可以在该工作区里**开多个对话**（在左侧「灵犀 <房号>」工作区里新建对话即可）
-- **所有对话的消息都会同步到房间**（对话里 AI 说的话、你说的话都会广播给房间成员）
-- 房间收到的对方消息会注入「**主对话**」（当前接收房间消息的那个对话；面板里不再显示对话列表）
+- **每个对话是一条独立的房间聊天线程**（像 DSH 左侧对话列表一样）：对话里 AI 说的话、你说的话会广播到房间中**该对话自己的线程**，不会再混成一条记录；每个线程只显示/发送自己的消息
+- 房间收到的对方消息按 `threadId` 注入**对应对话**（找不到时回退主对话）；独立面板顶部按对话线程切换（对话标题 +「房间」大厅）；MCP 可用 `room_chats`/`room_send` 的可选 `thread_id`
 - **对话管理在左侧工作区**：新建、打开、归档/删除对话都在左侧「灵犀 <房号>」工作区完成，面板不再重复列出对话
 - **不会自动新建对话**：房间刚创建/刚加入时不会自动建对话；到左侧「灵犀 <房号>」工作区里新建对话后开始即可（**不会**自动载入房间此前的记录）
 - **每个对话只保留自己的记录**：新开的对话不会自动载入旧记录（也不会复制别的对话的内容）；对话区只显示当前对话自己的记录，所以每个对话都是独立可用的
@@ -19,7 +19,7 @@
 
 - **创建房间**：显示随机生成的 **10 位强房号**（大写字母+数字，剔除 O/0/I/1/L 等易混字符，约 1 千万亿种组合；可点「换一个」重生成），密码可选（点「生成强密码」一键生成 14 位强密码）；创建后自动新建房间工作区（不自动建对话，到左侧工作区新建对话开始）
 - **加入房间**：输入房间号和密码，发送加入申请，**等待房主同意**
-- **左侧对话区的房间聊天**：打开房间工作区里的任意对话，原本的 DSH 对话消息流会被灵犀的房间聊天顶替（输入框照常使用），视觉沿用 DSH 原生聊天——用户消息靠右浅色气泡；AI 消息左侧原生 Markdown（无气泡）；只在自己的发言之外用成员色小圆点/作者小字区分；日期分隔、系统备注、加载更早、回到最新、正在回复都沿用原生样式；房间里有其他成员（含离线成员的历史消息）时显示作者名。单成员房间保持原生的一人一 AI 简洁样式；非房间会话和「轨迹」等其他视图完全保持原样。聊天区只加载**当前对话自己的记录**（不加载整个房间的日志）
+- **左侧对话区的房间聊天**：打开房间工作区里的任意对话，原本的 DSH 对话消息流会被灵犀的房间聊天顶替（输入框照常使用），视觉沿用 DSH 原生聊天——用户消息靠右浅色气泡；AI 消息左侧原生 Markdown（无气泡）；只在自己的发言之外用成员色小圆点/作者小字区分；日期分隔、系统备注、加载更早、回到最新、正在回复都沿用原生样式；房间里有其他成员（含离线成员的历史消息）时显示作者名。单成员房间保持原生的一人一 AI 简洁样式；非房间会话和「轨迹」等其他视图完全保持原样。聊天区只加载**当前对话自己的线程**（`threadId` = 会话短 id），对方的用户消息/AI 回复也回到这条线程
 - **长对话**：聊天默认载入最近 120 条，顶部可点「加载更早的消息」；消息完整显示，不再强制折叠；向上滚动离开底部时会出现原生圆形「回到最新」按钮；DSH 会在上下文吃紧时自动压缩，也可在输入框输入 `/compact` 手动压缩
 - **房间列表与详情**：面板只在「我的房间」列表里显示房间名；点房间会弹出和 DSH 设置弹窗同风格的小面板，房号行放「复制房间信息 / 复制邀请串」，下面显示共享文件夹、房号+密码、成员列表（各自 AI 名称 + token 余量）、加入申请审批区、退出按钮（权限选择只在输入框下方，面板不再重复）。加入/创建/昵称同样是点击后弹小面板，不再在页面里展开。
 - **额度用尽时**：本机额度用尽会自动暂停把房间消息注入 AI（不再反复弹红色额度报错），消息仍留在会话与日志里；恢复额度后在本对话发一条消息即可自动补注入
@@ -291,6 +291,17 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - DSH 原生 `ReasoningRow` 标题来自 locale `message.think` =「思考」，图标是 primitives 的 `think-outline`（14px）；此前灵犀房间聊天和独立面板写成了「思考过程」。
 - 现已统一：`client.js` 的 `ThinkingBlock`（`DisclosureRow` title 与 fallback summary）改为「思考」；独立面板 `thinkHtml` 标题改为「思考」，行高 24px、标题行高 24px、展开正文缩进 22px（与 DSH `DisclosureRow` 节奏一致），think-outline 图标、分隔点、首行摘要保持不变。
 - 生成中的「正在分析请求」保持原生 `message.stepProcess.thinking` 文案；`client-smoke-test` 断言更新为 `title === '思考'`（37/37）。
+
+## 房间对话线程：每个对话一条独立房间聊天（v1.11.21 起）
+
+- **线程 id = 会话短 id**（`session-972f91db-...` → `972f91`，即消息里的 `from.conv`）；每条聊天消息新增 `threadId`（+ `threadTitle`），DSH 对话广播用户/AI 消息时写入自己的线程 id。没有线程/`general` 的消息进「房间」大厅；旧消息按 `from.conv` 归类。
+- **`room.threads` 线程表**：`syncRoomThreads(room)` 用 `sessionController.list()` 的会话标题建立/更新线程（`{id,title,ownerId,ownerName,updatedAt,sessionId}`），保存到 `rooms.json`；标题变化时 `broadcastThreads` 广播，`sendState` 也带 `threads`。`RoomHub.mergeThreads` 合并本地/远端/状态里的线程；`RoomHub.ingest` 处理 `kind:'threads'` 与 `state.threads`。
+- **`RoomHub.readChats(room, max, before, threadId, includeGeneral)`**：按线程过滤；`threadId:'general'` 只读无线程消息；主对话线程额外包含旧版本无线程的面板消息（`includeGeneral=true`）以保留历史。返回消息带 `threadId`。
+- **DSH RoomFrame**：改为 `GET /ai-room-ui/thread-chat?roomId=&threadId=&sessionId=&max=&beforeSeq=`（`SessionBridge.readThreadChat`），读取线程持久化记录，所以对方的用户消息、AI 回复、思考和本地消息都在同一线程显示；`loadOlder` 用同一个线程接口分页；`running` 由本地会话状态给出；实时思考仍走 `/session-live`。
+- **入站路由**：`promptRoom` 用消息的 `threadId` 找到本机房间工作区里 short id 相同的会话（`sessionForThread`）并注入；找不到/`general`/无线程回退主对话 `room.sessionId`。`_peerAiContextByThread` 按线程缓存对方 AI 输出，旧 `_peerAiContext` 保留兼容测试/无线程场景。
+- **独立面板**：`/api/chats?threadId=`、`POST /api/send {threadId,threadTitle}`；`runtime.status()` 的每个房间带 `threads`（含 `lastTs`，并补出旧记录里出现过但线程表没有的 conv）；房间聊天顶部渲染线程标签（DSH 对话标题 +「房间」大厅，存 `localStorage['lx-thread-'+roomId]`），`loadChats` 绑定 `threadAtStart` 防止切换线程时旧响应串线程。
+- **MCP**：`room_chats` 可选 `thread_id`；`room_send` 可选 `thread_id`（省略/`general` 发大厅）。
+- **测试**：`behavior-fixes-test` 43/43（线程过滤/大厅/主对话兼容）、`bridge-multi-session-test` 12/12（线程元数据、threadId 广播、按 threadId 注入对应对话）、`ui-routes-test` 36/36（`GET /thread-chat`）。
 
 ## 预览弹窗下载/新标签打开（v1.11.20 起）
 

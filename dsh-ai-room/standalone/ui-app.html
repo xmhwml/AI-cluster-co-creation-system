@@ -196,6 +196,10 @@ html[data-theme="light"] .perm-opt.on { background:#ece8ff; }
 .preview pre { margin:0; padding:12px 14px; overflow:auto; white-space:pre-wrap; word-break:break-word; font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; line-height:1.6; background:var(--input); color:var(--text); }
 .preview-img { display:block; max-width:100%; max-height:70vh; margin:0 auto; object-fit:contain; border-radius:8px; }
 .preview-actions { display:flex; align-items:center; gap:6px; flex:none; }
+.thread-tabs { display:flex; align-items:center; gap:6px; overflow-x:auto; padding:2px 0 8px; min-width:0; scrollbar-width:thin; }
+.thread-tab { flex:none; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--line); background:transparent; color:var(--muted); border-radius:999px; padding:4px 10px; font-size:11.5px; cursor:pointer; }
+.thread-tab:hover { color:var(--text); background:var(--hover); }
+.thread-tab.active { color:var(--text); background:var(--card2); border-color:#4a4f5c; font-weight:600; }
 .notice { background:#2b2517; border:1px solid #5a4a24; color:#e9c98f; border-radius:9px; padding:8px 10px; font-size:11.5px; margin-top:10px; line-height:1.6; }
 html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; color:#7a5410; }
 @media (max-width: 820px) {
@@ -244,7 +248,8 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     </div>
     <div class="room-grid">
       <div class="card chat-card">
-        <div class="block-title">房间聊天</div>
+<div class="block-title">房间聊天</div>
+<div id="threadTabs" class="thread-tabs hidden" role="tablist" aria-label="房间里的对话"></div>
         <div class="chat-wrap"><div id="chats" class="chats"></div><button id="jumpLatest" class="new-msg hidden" type="button" data-action="jump-latest" title="回到最新消息">↓ 新消息</button></div>
         <div id="permRow" class="perm-row"></div>
         <div id="wakeHint" class="notice hidden" style="margin-top:8px;margin-bottom:0"></div>
@@ -292,7 +297,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
 (function () {
   var state = { rooms: [], memberId: '', memberName: '' };
   var detailId = null, chats = [], filesPath = '';
-  var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, chatsApplied = 0, filesReq = 0, lastFilesPollAt = 0, lastChatPollAt = 0;
+  var chatRender = null, filesRenderSig = '', roomsSig = '', detailMetaSig = '', chatsReq = 0, chatsApplied = 0, filesReq = 0, lastFilesPollAt = 0, lastChatPollAt = 0, detailThreadId = 'general';
   var detailEvents = null, eventsConnected = false;
   var SEEN_KEY = 'lx-room-seen-v1';
   var seenRooms = {};
@@ -324,7 +329,21 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   function pad(n) { return String(n).padStart(2, '0'); }
   function fmtTime(ts) { if (!ts) return ''; var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
     function joinPath(base, name) { return base ? base + '/' + name : name; }
-    function roomOf(id) { var list = state.rooms || []; for (var i = 0; i < list.length; i++) if (list[i].roomId === id) return list[i]; return null; }
+  function roomOf(id) { var list = state.rooms || []; for (var i = 0; i < list.length; i++) if (list[i].roomId === id) return list[i]; return null; }
+  function threadListOf(room) { return room && Array.isArray(room.threads) ? room.threads.filter(function (t) { return t && t.id; }) : []; }
+  function threadTitleOf(threadId) {
+    if (!threadId || threadId === 'general') return '房间';
+    var room = roomOf(detailId), list = threadListOf(room);
+    for (var i = 0; i < list.length; i++) if (list[i].id === threadId) return list[i].title || ('对话 ' + threadId);
+    return '对话 ' + threadId;
+  }
+  function savedThreadOf(roomId) { try { return localStorage.getItem('lx-thread-' + roomId) || ''; } catch (e) { return ''; } }
+  function pickThread(roomId) {
+    var threads = threadListOf(roomOf(roomId)), saved = savedThreadOf(roomId);
+    if (saved && (saved === 'general' || threads.some(function (t) { return t.id === saved; }))) return saved;
+    var sorted = threads.slice().sort(function (a, b) { return ((Number(b.lastTs) || Number(b.updatedAt) || 0) - (Number(a.lastTs) || Number(a.updatedAt) || 0)); });
+    return sorted.length ? sorted[0].id : 'general';
+  }
 
     // ---------- 房间聊天里的图片/文件链接 ----------
     function decodeTarget(t) {
@@ -708,7 +727,11 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
 
   // ---------- data layer (same for rest / MCP Apps / legacy) ----------
   function dataState() { return mode === 'rest' ? restApi('/state') : callTool('room_status', {}); }
-  function dataChats(roomId) { return mode === 'rest' ? restApi('/chats?roomId=' + enc(roomId)) : callTool('room_chats', { room_id: roomId, max: 200 }); }
+  function dataChats(roomId, threadId) {
+    return mode === 'rest'
+      ? restApi('/chats?roomId=' + enc(roomId) + (threadId ? '&threadId=' + enc(threadId) : ''))
+      : callTool('room_chats', { room_id: roomId, max: 200, ...(threadId ? { thread_id: threadId } : {}) });
+  }
   function dataFiles(roomId, path) { return mode === 'rest' ? restApi('/files?roomId=' + enc(roomId) + '&path=' + enc(path || '')) : callTool('room_files_list', { room_id: roomId, path: path || '' }); }
   function dataRead(roomId, path) { return mode === 'rest' ? restApi('/read?roomId=' + enc(roomId) + '&path=' + enc(path)) : callTool('room_files_read', { room_id: roomId, path: path }); }
   function dataAction(name, payload) {
@@ -717,7 +740,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       if (name === 'create') return callTool('room_create', { password: payload.password, name: payload.name });
       if (name === 'rename') return callTool('room_rename', { room_id: payload.roomId, name: payload.name });
     if (name === 'name') return callTool('room_set_name', { name: payload.name });
-    if (name === 'send') return callTool('room_send', { room_id: payload.roomId, text: payload.text });
+    if (name === 'send') return callTool('room_send', { room_id: payload.roomId, text: payload.text, ...(payload.threadId ? { thread_id: payload.threadId } : {}) });
     if (name === 'leave') return callTool('room_leave', { room_id: payload.roomId });
     if (name === 'approve') return callTool('room_approve', { room_id: payload.roomId, member_id: payload.memberId });
     if (name === 'reject') return callTool('room_reject', { room_id: payload.roomId, member_id: payload.memberId });
@@ -881,6 +904,21 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       }).join('');
     } else { $('#pendingCard').classList.add('hidden'); $('#pending').innerHTML = ''; }
     renderPerms();
+    renderThreadTabs();
+  }
+  /** 房间里的每条对话是独立线程（和 DSH 左侧对话列表一样），面板用标签切换，只显示该线程自己的消息。 */
+  function renderThreadTabs() {
+    var box = $('#threadTabs'); if (!box) return;
+    var room = roomOf(detailId), threads = threadListOf(room);
+    if (!threads.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    if (detailThreadId !== 'general' && !threads.some(function (t) { return t.id === detailThreadId; })) detailThreadId = pickThread(detailId);
+    box.classList.remove('hidden');
+    var items = [{ id: 'general', title: '房间' }].concat(threads);
+    box.innerHTML = items.map(function (t) {
+      var title = t.id === 'general' ? '房间' : (t.title || ('对话 ' + t.id));
+      var tip = t.ownerName ? (t.ownerName + ' · ' + title) : title;
+      return '<button type="button" role="tab" aria-selected="' + (t.id === detailThreadId ? 'true' : 'false') + '" class="thread-tab' + (t.id === detailThreadId ? ' active' : '') + '" data-action="select-thread" data-thread="' + esc(t.id) + '" title="' + esc(tip) + '">' + esc(title) + '</button>';
+    }).join('');
   }
   function chatMsgKey(m, i) { return m && m.id != null ? 'id:' + m.id : (m && m.seq != null ? 'seq:' + m.seq : 'i:' + i); }
   function chatMsgPart(m, i) { return chatMsgKey(m, i) + '|' + (m.ts || 0) + '|' + String(m.text == null ? '' : m.text).length + '|' + String(m.thinking == null ? '' : m.thinking).length + '|' + ((m.from && m.from.kind) || ''); }
@@ -973,18 +1011,18 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   }
   function loadChats() {
     if (!detailId) return Promise.resolve();
-    var roomAtStart = detailId, token = ++chatsReq;
+    var roomAtStart = detailId, threadAtStart = detailThreadId, token = ++chatsReq;
     lastChatPollAt = Date.now();
-    return dataChats(roomAtStart).then(function (d) {
+    return dataChats(roomAtStart, threadAtStart).then(function (d) {
       // 只丢弃更旧的响应；如果较新的请求失败，较早的成功响应仍应显示出来，避免偶发空白。
-      if (token <= chatsApplied || roomAtStart !== detailId) return;
+      if (token <= chatsApplied || roomAtStart !== detailId || threadAtStart !== detailThreadId) return;
       chatsApplied = token;
       chats = (d && d.messages) || [];
       renderChats();
     }).catch(function (error) {
       // SSE 在线时按设计不再定时轮询聊天；失败后短延迟重试一次，避免“有时房间记录不显示”。
-      if (roomAtStart === detailId && eventsConnected) {
-        setTimeout(function () { if (detailId === roomAtStart) loadChats().catch(function () {}); }, 800);
+      if (roomAtStart === detailId && threadAtStart === detailThreadId && eventsConnected) {
+        setTimeout(function () { if (detailId === roomAtStart && detailThreadId === threadAtStart) loadChats().catch(function () {}); }, 800);
       }
       throw error;
     });
@@ -1038,7 +1076,7 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
     } catch (e) { /* 浏览器不支持 SSE 时继续用轮询 */ }
   }
   function openRoom(id) {
-    detailId = id; chats = []; filesPath = '';
+    detailId = id; chats = []; filesPath = ''; detailThreadId = pickThread(id);
     markRoomSeen(id);
     chatRender = null; filesRenderSig = ''; chatsReq += 1; chatsApplied = 0; filesReq += 1;
     $('#home').classList.add('hidden'); $('#roomView').classList.remove('hidden');
@@ -1050,15 +1088,25 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
   }
   function closeDetail() {
     markRoomSeen(detailId);
-    detailId = null; filesPath = '';
+    detailId = null; filesPath = ''; detailThreadId = 'general';
     chats = []; chatRender = null; filesRenderSig = ''; chatsReq += 1; chatsApplied = 0; filesReq += 1;
     $('#roomView').classList.add('hidden'); $('#home').classList.remove('hidden');
     refreshState();
   }
+  function selectThread(id) {
+    if (!detailId || !id || detailThreadId === id) return;
+    detailThreadId = id;
+    try { localStorage.setItem('lx-thread-' + detailId, id); } catch (e) { /* ignore */ }
+    chats = []; chatRender = null; chatsApplied = 0; lastChatPollAt = 0;
+    $('#chats').innerHTML = '<div class="empty small">加载中…</div>';
+    var jumpBtn = $('#jumpLatest'); if (jumpBtn) jumpBtn.classList.add('hidden');
+    renderThreadTabs();
+    loadChats().catch(function () {});
+  }
   function sendMessage() {
     var input = $('#msgInput'), text = input.value.trim(); if (!text || !detailId) return;
     input.value = '';
-    dataAction('send', { roomId: detailId, text: text }).then(function () { return loadChats(); }).catch(function (e) { input.value = text; toast(e.message || String(e)); });
+    dataAction('send', { roomId: detailId, text: text, threadId: detailThreadId, threadTitle: threadTitleOf(detailThreadId) }).then(function () { return loadChats(); }).catch(function (e) { input.value = text; toast(e.message || String(e)); });
   }
   async function uploadPanelFiles(list) {
     if (!detailId || mode !== 'rest' || !list || !list.length) return;
@@ -1167,6 +1215,8 @@ html[data-theme="light"] .notice { background:#fff7e6; border-color:#ecd29a; col
       openRoom(el.getAttribute('data-room'));
     } else if (action === 'back') {
       closeDetail();
+    } else if (action === 'select-thread') {
+      selectThread(el.getAttribute('data-thread') || 'general');
     } else if (action === 'send') {
       sendMessage();
     } else if (action === 'leave') {

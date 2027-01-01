@@ -327,17 +327,21 @@ export function createRuntime(options = {}) {
       return toggles
     },
     /** 发一条本机消息进房间（对全体成员广播并落盘）。senderKind: 'user' 本机用户发言 / 'ai' 本机 AI 回答。 */
-    send(roomId, text, kind = 'chat', senderName, senderKind = 'user') {
+    send(roomId, text, kind = 'chat', senderName, senderKind = 'user', threadId = '', threadTitle = '') {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
       if (!room.approved && room.ownerId !== hub.memberId) throw new Error('已发送加入申请，等待房主同意后才能发言')
       if (room.kicked) throw new Error('已被房主移出房间')
       const wake = kind === 'chat' && senderKind === 'user' ? selectorTargetIds(room.toggles(config).wake, room.members.values(), hub.memberId) : []
+      const tid = String(threadId || '').trim() || 'general'
+      const known = room.threads && room.threads[tid]
+      const title = String(threadTitle || (known && known.title) || '').trim()
       const stored = hub.broadcast(room, {
         id: 'mcp-' + Math.random().toString(36).slice(2, 10) + '-' + Date.now(),
         ts: Date.now(),
         from: { id: hub.memberId, name: senderName || runtime.displayName, kind: senderKind, side: 'local' },
         kind, text,
+        ...(kind === 'chat' ? { threadId: tid, ...(tid !== 'general' && title ? { threadTitle: title } : {}) } : {}),
         ...(wake.length ? { wake } : {}),
       }, sendRemote)
       notifyChange(room, 'room')
@@ -368,20 +372,38 @@ export function createRuntime(options = {}) {
       return room.toggles(config)
     },
     /** 读取房间聊天的持久化记录（room-log.jsonl），不受本进程在线时长限制。 */
-    chats(roomId, max = 200, before = 0) {
+    chats(roomId, max = 200, before = 0, threadId = '') {
       const room = runtime.getRoom(roomId)
       if (!room) throw new Error('房间不存在')
-      return hub.readChats(room, max, before)
+      return hub.readChats(room, max, before, threadId)
     },
   get config() { return config },
   status() {
     return hub.listRooms().map(room => {
       const view = hub.roomView(room)
-      // 房间重启后内存 ring 为空，从持久化日志取最近一条聊天（readChats 有 mtime 缓存，轮询成本很低）。
-      let last = null
-      try { const chats = hub.readChats(room, 1, 0); last = chats.length ? chats[chats.length - 1] : null } catch { /* 日志不可读时不做预览 */ }
+      // 房间重启后内存 ring 为空，从持久化日志取最近一条聊天与各对话线程的最后时间（readChats 有 mtime 缓存，轮询成本很低）。
+      let allChats = []
+      try { allChats = hub.readChats(room, 300, 0) } catch { /* 日志不可读时不做预览 */ }
+      const last = allChats.length ? allChats[allChats.length - 1] : null
+      const threads = (view.threads || []).map(t => {
+        let lastTs = 0
+        for (let i = allChats.length - 1; i >= 0; i -= 1) {
+          if ((allChats[i].threadId || 'general') === t.id) { lastTs = Number(allChats[i].ts) || 0; break }
+        }
+        return { ...t, lastTs }
+      })
+      // 兼容旧记录/已删除对话：日志里出现过、但线程表里没有的 conv 也作为历史线程列出（标题用兜底名）。
+      const known = new Set(threads.map(t => t.id))
+      for (let i = allChats.length - 1; i >= 0; i -= 1) {
+        const m = allChats[i], id = m.threadId || 'general'
+        if (id === 'general' || known.has(id)) continue
+        known.add(id)
+        threads.push({ id, title: m.threadTitle || ('对话 ' + id), ownerId: (m.from && m.from.id) || '', ownerName: (m.from && m.from.name) || '', updatedAt: Number(m.ts) || 0, lastTs: Number(m.ts) || 0 })
+      }
+      threads.sort((a, b) => ((b.lastTs || b.updatedAt || 0) - (a.lastTs || a.updatedAt || 0)))
       return {
         ...view,
+        threads,
         lastMessage: last ? {
           text: String(last.text == null ? '' : last.text), ts: Number(last.ts) || 0,
           from: last.from ? { id: last.from.id || '', name: last.from.name || '', kind: last.from.kind || '' } : null,

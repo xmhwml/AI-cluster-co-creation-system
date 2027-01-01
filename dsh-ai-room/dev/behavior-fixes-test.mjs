@@ -188,6 +188,22 @@ const firstChatRead = hubTest.readChats(cacheRoom, 10)
 nodeFs.rmSync(chatCacheLog, { force: true })
 const secondChatRead = hubTest.readChats(cacheRoom, 10)
 check('readChats falls back to cached chats when room-log is unreadable', firstChatRead.length === 1 && secondChatRead.some(m => m.text === '缓存里的房间消息'), JSON.stringify(secondChatRead))
+// 每个对话是一条独立房间聊天：按 threadId 过滤，旧消息按 from.conv 归类，没有 conv 的进大厅；主对话兼容旧大厅消息
+const threadDir = nodePath.join(root, 'thread-room')
+nodeFs.mkdirSync(threadDir, { recursive: true })
+nodeFs.writeFileSync(nodePath.join(threadDir, 'room-log.jsonl'), [
+  JSON.stringify({ id: 'th-1', seq: 1, ts: 100, kind: 'chat', from: { id: 'u1', name: '我', kind: 'user', conv: 'aaaaaa' }, text: 'A 对话消息' }),
+  JSON.stringify({ id: 'th-2', seq: 2, ts: 200, kind: 'chat', from: { id: 'u1', name: '我', kind: 'user' }, text: '大厅消息' }),
+  JSON.stringify({ id: 'th-3', seq: 3, ts: 300, kind: 'chat', from: { id: 'u2', name: '对方', kind: 'user', conv: 'bbbbbb' }, text: 'B 对话旧消息' }),
+  JSON.stringify({ id: 'th-4', seq: 4, ts: 400, kind: 'chat', from: { id: 'u2', name: '对方', kind: 'user', conv: 'bbbbbb' }, threadId: 'aaaaaa', threadTitle: 'A 对话', text: 'A 对话新消息' }),
+].join('\n') + '\n', 'utf8')
+const threadRoom = { folder: threadDir, ring: [], sessionId: 'session-aaaaaa1111' }
+const aThread = hubTest.readChats(threadRoom, 10, 0, 'aaaaaa')
+const generalThread = hubTest.readChats(threadRoom, 10, 0, 'general')
+const bThread = hubTest.readChats(threadRoom, 10, 0, 'bbbbbb')
+check('readChats separates conversations into threads and keeps general hall', aThread.map(m => m.text).join('|') === 'A 对话消息|A 对话新消息' && generalThread.map(m => m.text).join('|') === '大厅消息' && bThread.map(m => m.text).join('|') === 'B 对话旧消息', JSON.stringify({ aThread, generalThread, bThread }))
+const aPrimary = hubTest.readChats(threadRoom, 10, 0, 'aaaaaa', true)
+check('primary thread keeps legacy general messages for upgrade continuity', aPrimary.some(m => m.text === '大厅消息') && aPrimary.length === 3)
 
 // 不再自动新建对话：工作区为空时房间主对话保持为空
 let autoCreateCalls = 0

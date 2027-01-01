@@ -38,7 +38,7 @@ const toolDefs = [
   { name: 'room_rename', description: '修改房间名（可读名称，不影响随机房号；会同步给房间其他成员）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '房号；只加入了一个房间可省略' }, name: { type: 'string', description: '新的房间名（1-60 个字符）' } }, required: ['name'] } },
   { name: 'room_status', description: '列出已加入的房间、成员、待审批申请（isOwner=true 时 pending 里是等待你审批的加入申请）、各端 AI 与 token 余量、开关状态', inputSchema: { type: 'object', properties: {} } },
   { name: 'room_set_name', description: '设置本端昵称（成员列表与发出的消息里显示的名字），立即对房间所有成员生效', inputSchema: { type: 'object', properties: { name: { type: 'string', description: '1-24 个字符' } }, required: ['name'] } },
-  { name: 'room_send', description: '向房间发一条消息（所有成员可见；词元工坊一侧的 AI 会像收到普通请求一样处理）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' } }, required: ['text'] } },
+  { name: 'room_send', description: '向房间的一条对话线程发消息（所有成员可见；词元工坊一侧该对话的 AI 会像收到普通请求一样处理）。thread_id 省略/ general 为房间大厅。', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, text: { type: 'string' }, thread_id: { type: 'string', description: '对话线程 id（如 972f91；从 room_status 的 threads 或 room_chats 的 threadId 获取）' } }, required: ['text'] } },
   { name: 'room_messages', description: '读取房间里我上次之后的新消息（对话/文件事件/系统提示），轮询建议间隔 5-15 秒', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, since_seq: { type: 'number', description: '上次读到的 seq；省略则从当前最新开始' } } } },
   { name: 'room_files_list', description: '列出房间共享文件夹（本机已有 + 对方共享的文件，含加入房间之前就有的文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string' } } } },
   { name: 'room_files_read', description: '读取房间共享文件夹里的一个文本文件（≤256KB；本机没有时会先从对方按需拉取）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, path: { type: 'string', required: true } }, required: ['path'] } },
@@ -50,7 +50,7 @@ const toolDefs = [
   { name: 'room_kick', description: '（房主）把一个已加入的成员移出房间；被移除者的后续消息会被丢弃', inputSchema: { type: 'object', properties: { room_id: { type: 'string' }, member_id: { type: 'string' } }, required: ['member_id'] } },
   { name: 'room_invite', description: '生成邀请串（同一局域网/Tailscale 内可直连，绕过中继）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
   { name: 'room_leave', description: '退出一个房间（本机房间文件夹保留）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } } } },
-  { name: 'room_chats', description: '读取房间的聊天记录（持久化，最多 200 条；看完整历史用这个，room_messages 是增量收新消息）', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, max: { type: 'number' } } } },
+  { name: 'room_chats', description: '读取房间的聊天记录（持久化，最多 200 条；看完整历史用这个，room_messages 是增量收新消息）。可按 thread_id 只读某条对话线程，或读 general 大厅。', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '只加入了一个房间可省略' }, max: { type: 'number' }, thread_id: { type: 'string', description: '只读某条对话线程（如 972f91）；省略则返回全部' } } } },
   { name: 'room_open_folder', description: '在本机文件管理器里打开某个房间的共享文件夹（让用户直接看文件）', inputSchema: { type: 'object', properties: { room_id: { type: 'string' } }, required: ['room_id'] } },
   { name: 'room_panel', description: '打开灵犀可视化面板（房间聊天/成员/共享文件夹/加入审批）。支持 MCP Apps 的客户端会在对话里直接显示面板；用户想看房间界面或共享文件夹时优先调用它。', inputSchema: { type: 'object', properties: { room_id: { type: 'string', description: '要打开的房间，省略则自动选第一个' } } }, _meta: { ui: { resourceUri: UI_RESOURCE_URI }, 'ui/resourceUri': UI_RESOURCE_URI } },
 ]
@@ -96,7 +96,9 @@ async function callTool(name, args = {}) {
     }
     case 'room_send': {
       const room = runtime.getRoom(args.room_id)
-      const stored = runtime.send(room?.id, String(args.text ?? ''))
+      const tid = String(args.thread_id || '').trim() || 'general'
+      const thread = room?.threads?.[tid]
+      const stored = runtime.send(room?.id, String(args.text ?? ''), 'chat', undefined, 'user', tid, (thread && thread.title) || '')
       return dataResult(`已发送（seq=${stored?.seq}）。对方 AI 处理后用 room_messages 收回复。`, { ok: true, seq: stored?.seq })
     }
     case 'room_messages': {
@@ -118,7 +120,7 @@ async function callTool(name, args = {}) {
       const room = runtime.getRoom(args.room_id)
       if (!room) throw new Error('房间不存在；先 room_join 或 room_create')
       const max = Math.max(1, Math.min(300, Number(args.max) || 200))
-      const messages = runtime.chats(room.id, max)
+      const messages = runtime.chats(room.id, max, 0, String(args.thread_id || ''))
       const lines = messages.map(m => `[${m.seq}] ${m.from?.name || '?'}${m.from?.kind === 'ai' ? '(AI)' : ''}: ${String(m.text ?? '').slice(0, 2000)}`)
       return dataResult(lines.join('\n') || '(暂无聊天记录)', { ok: true, messages })
     }
