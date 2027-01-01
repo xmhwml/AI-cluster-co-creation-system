@@ -7,7 +7,7 @@
 - 每个房间在左侧对话区对应一个工作区「**灵犀 <房间号>**」（目录即房间共享文件夹）
 - 你可以在该工作区里**开多个对话**（在左侧「灵犀 <房号>」工作区里新建对话即可）
 - **每个对话是一条独立的房间聊天线程**（像 DSH 左侧对话列表一样）：对话里 AI 说的话、你说的话会广播到房间中**该对话自己的线程**，不会再混成一条记录；每个线程只显示/发送自己的消息
-- 房间收到的对方消息按 `threadId` 注入**对应对话**（找不到时回退主对话）；独立面板顶部按对话线程切换（对话标题 +「房间」大厅）；MCP 可用 `room_chats`/`room_send` 的可选 `thread_id`
+- 房间收到的对方消息按 `threadId` 注入**对应对话**（找不到时回退主对话）；独立面板**左侧对话侧栏**按对话线程切换（对话标题 +「房间」大厅）；MCP 可用 `room_chats`/`room_send` 的可选 `thread_id`
 - **对话管理在左侧工作区**：新建、打开、归档/删除对话都在左侧「灵犀 <房号>」工作区完成，面板不再重复列出对话
 - **不会自动新建对话**：房间刚创建/刚加入时不会自动建对话；到左侧「灵犀 <房号>」工作区里新建对话后开始即可（**不会**自动载入房间此前的记录）
 - **每个对话只保留自己的记录**：新开的对话不会自动载入旧记录（也不会复制别的对话的内容）；对话区只显示当前对话自己的记录，所以每个对话都是独立可用的
@@ -292,6 +292,12 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - 现已统一：`client.js` 的 `ThinkingBlock`（`DisclosureRow` title 与 fallback summary）改为「思考」；独立面板 `thinkHtml` 标题改为「思考」，行高 24px、标题行高 24px、展开正文缩进 22px（与 DSH `DisclosureRow` 节奏一致），think-outline 图标、分隔点、首行摘要保持不变。
 - 生成中的「正在分析请求」保持原生 `message.stepProcess.thinking` 文案；`client-smoke-test` 断言更新为 `title === '思考'`（37/37）。
 
+## 面板对话列表移到左侧（v1.11.22 起）
+
+- 独立面板房间页由「聊天 + 右侧文件/成员」两栏改为 **左侧对话侧栏（208px）/ 中间聊天 / 右侧文件成员（296px）** 三栏；`#roomGrid` 三列，`#threadSidebar` 粘性定位，`#threadTabs` 从聊天卡片顶部移到侧栏里，顶部标签栏删除。
+- 侧栏顶部是文件夹图标 + 房间名（`#threadWorkspaceName`），下面每条线程是一行 DSH 原生风格对话项：气泡图标 + 标题（超长省略）+ 最近时间（`fmtRoomWhen(t.lastTs || t.updatedAt)`）、选中行高亮；`#chatThreadTitle` 显示当前对话标题；窄屏（≤1120px/≤820px）自动收窄/折叠为单栏；没有多线程的旧房间隐藏侧栏并回两栏布局（`.room-grid.no-threads`）。
+- `panel-test` 页面断言加入 `id="threadSidebar"` / `class="thread-workspace"`（29/29）。
+
 ## 房间对话线程：每个对话一条独立房间聊天（v1.11.21 起）
 
 - **线程 id = 会话短 id**（`session-972f91db-...` → `972f91`，即消息里的 `from.conv`）；每条聊天消息新增 `threadId`（+ `threadTitle`），DSH 对话广播用户/AI 消息时写入自己的线程 id。没有线程/`general` 的消息进「房间」大厅；旧消息按 `from.conv` 归类。
@@ -299,7 +305,7 @@ CLI 每次都新建一条连接发完即退（适合脚本化/快速测试）。
 - **`RoomHub.readChats(room, max, before, threadId, includeGeneral)`**：按线程过滤；`threadId:'general'` 只读无线程消息；主对话线程额外包含旧版本无线程的面板消息（`includeGeneral=true`）以保留历史。返回消息带 `threadId`。
 - **DSH RoomFrame**：改为 `GET /ai-room-ui/thread-chat?roomId=&threadId=&sessionId=&max=&beforeSeq=`（`SessionBridge.readThreadChat`），读取线程持久化记录，所以对方的用户消息、AI 回复、思考和本地消息都在同一线程显示；`loadOlder` 用同一个线程接口分页；`running` 由本地会话状态给出；实时思考仍走 `/session-live`。
 - **入站路由**：`promptRoom` 用消息的 `threadId` 找到本机房间工作区里 short id 相同的会话（`sessionForThread`）并注入；找不到/`general`/无线程回退主对话 `room.sessionId`。`_peerAiContextByThread` 按线程缓存对方 AI 输出，旧 `_peerAiContext` 保留兼容测试/无线程场景。
-- **独立面板**：`/api/chats?threadId=`、`POST /api/send {threadId,threadTitle}`；`runtime.status()` 的每个房间带 `threads`（含 `lastTs`，并补出旧记录里出现过但线程表没有的 conv）；房间聊天顶部渲染线程标签（DSH 对话标题 +「房间」大厅，存 `localStorage['lx-thread-'+roomId]`），`loadChats` 绑定 `threadAtStart` 防止切换线程时旧响应串线程。
+- **独立面板**：`/api/chats?threadId=`、`POST /api/send {threadId,threadTitle}`；`runtime.status()` 的每个房间带 `threads`（含 `lastTs`，并补出旧记录里出现过但线程表没有的 conv）；房间聊天**左侧对话侧栏**渲染线程列表（DSH 对话标题 +「房间」大厅，存 `localStorage['lx-thread-'+roomId]`；v1.11.22 起从顶部标签改为左侧），`loadChats` 绑定 `threadAtStart` 防止切换线程时旧响应串线程。
 - **MCP**：`room_chats` 可选 `thread_id`；`room_send` 可选 `thread_id`（省略/`general` 发大厅）。
 - **测试**：`behavior-fixes-test` 43/43（线程过滤/大厅/主对话兼容）、`bridge-multi-session-test` 12/12（线程元数据、threadId 广播、按 threadId 注入对应对话）、`ui-routes-test` 36/36（`GET /thread-chat`）。
 
